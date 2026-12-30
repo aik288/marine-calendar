@@ -27,7 +27,9 @@
 - [x] Bug fixes from review: rapid month-switch race guard (`loadSeq`), swipe-vs-tap guard, "Save selection" before loading calendars, exact `/api/holidays` gateway route.
 - [x] Commit + push to GitHub (`origin main`, commit `43dbf49`) using host git via `flatpak-spawn --host`.
 - [x] Split host ports per request: **3862** = gateway (tablet UI + read APIs), **2648** = admin-svc direct (admin UI, admin API, Google OAuth callback). Gateway no longer proxies `/admin` or `/api/admin/*`; `PUBLIC_BASE_URL` now points at the admin port (`:2648`).
-- [ ] Deploy stack via Portainer, configure admin (password, PUBLIC_BASE_URL, Google OAuth), test on tablet.
+- [x] Deployed by user via Portainer (tablet screenshots at 800×1280 confirmed calendar, day modal, prayer times working).
+- [x] Tablet UI fixes from user feedback: removed top-right donut/"Events / Holidays" legend and the coral burst logo; replaced header-right with a live clock (tablet local time, 24h or 12h per display config, minute-aligned updates) plus Hijri range; bundled and applied Faruma (`frontend-svc/fonts/faruma.ttf`) for Dhivehi month/weekday names; enlarged weekday Thaana labels.
+- [ ] Rebuild `frontend-svc` in Portainer (or `docker compose up -d --build frontend-svc`) to apply UI fixes; configure admin (password, PUBLIC_BASE_URL, Google OAuth), test on tablet.
 
 ## Remaining / notes for next session
 

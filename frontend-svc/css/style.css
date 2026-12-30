@@ -23,6 +23,13 @@
   font-display: swap;
 }
 @font-face {
+  font-family: "Faruma";
+  src: url("/fonts/faruma.ttf") format("truetype");
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
   font-family: "Noto Sans Thaana";
   src: url("/fonts/noto-sans-thaana-400.woff2") format("woff2");
   font-weight: 400;
@@ -94,64 +101,34 @@ button { font-family: inherit; }
 }
 .month-dv {
   margin-top: 1.1vh;
-  font-family: "Noto Sans Thaana", "Noto Naskh Arabic", sans-serif;
-  font-size: 2.7vh;
-  font-weight: 600;
+  font-family: "Faruma", "Noto Sans Thaana", sans-serif;
+  font-size: 3.2vh;
+  font-weight: 400;
   line-height: 1.35;
   color: #E8503A;
 }
 .header-right {
   position: absolute;
-  right: 14vw;
+  right: 5vw;
   top: 3.2vh;
   text-align: right;
 }
-.legend {
-  display: flex;
-  align-items: center;
-  justify-content: flex-end;
-}
-.donut {
-  width: 4.8vh;
-  height: 4.8vh;
-  margin-right: 1vw;
-}
-.legend-items {
-  display: flex;
-  flex-direction: column;
-  text-align: left;
-  font-size: 1.05vh;
-  font-weight: 600;
+.clock {
+  font-size: 4vh;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  line-height: 1;
   color: #3A3A42;
-  line-height: 1.55;
+  white-space: nowrap;
 }
-.dot {
-  display: inline-block;
-  width: 0.75vh;
-  height: 0.75vh;
-  border-radius: 50%;
-  margin-right: 0.6vw;
-  vertical-align: middle;
-}
-.dot.teal { background: #5BB8BD; }
-.dot.coral { background: #E8503A; }
 .hijri-range {
-  margin-top: 1.5vh;
+  margin-top: 1.7vh;
   font-family: "Noto Naskh Arabic", "Noto Sans Arabic", serif;
   font-size: 1.6vh;
   color: #9A9AA0;
   line-height: 1.3;
+  white-space: nowrap;
 }
-.logo {
-  position: absolute;
-  right: 4vw;
-  top: 3vh;
-  width: 7.6vh;
-  height: 7.6vh;
-  color: #E8503A;
-}
-.logo svg { width: 100%; height: 100%; display: block; }
-
 /* ------------------------------------------------------------ weekdays */
 .weekdays {
   display: table;
@@ -169,11 +146,11 @@ button { font-family: inherit; }
 }
 .weekday .dv {
   display: block;
-  font-family: "Noto Sans Thaana", "Noto Naskh Arabic", sans-serif;
-  font-size: 1.5vh;
+  font-family: "Faruma", "Noto Sans Thaana", sans-serif;
+  font-size: 1.85vh;
   font-weight: 400;
   color: #3A3A42;
-  line-height: 1.45;
+  line-height: 1.35;
 }
 .weekday .en {
   display: block;

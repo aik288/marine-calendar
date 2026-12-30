@@ -2,7 +2,7 @@
 
 A bilingual (Dhivehi / English) wall-calendar display for a **Huawei MediaPad T3 10 (AGS-W09)** tablet in portrait kiosk mode, backed by a small Docker stack you deploy with **Portainer**.
 
-- Recreates the printed "Marine Calendar" layout: coral month title + Thaana name, Hijri range, Sunday-start grid, coral weekends, Hijri sub-dates, hand-drawn-style boxes/circles/strikes (all drawn with CSS/SVG — **no images**).
+- Recreates the printed "Marine Calendar" layout: coral month title + Thaana name (Faruma font), live current-time clock + Hijri range in the header, Sunday-start grid, coral weekends, Hijri sub-dates, hand-drawn-style boxes/circles/strikes (all drawn with CSS — **no images**).
 - Shows events from your **Google Calendar** (plus any ICS subscription calendars).
 - Shows **Maldives public holidays** from Google's "Holidays in Maldives" calendar.
 - **Prayer Times** sub-menu, scraped live from `fuvahmulah.gov.mv` (the source with correct local offsets).
@@ -155,5 +155,5 @@ Serve `frontend-svc/` with any static server and proxy `/api/*`, `/health`, `/ad
 - **Hijri dates** are computed server-side with Umm al-Qura (`hijridate`); local moon-sighting calendars may differ by a day.
 - **Prayer times** are scraped from the server-rendered HTML of fuvahmulah.gov.mv (today's times only). If the site changes its markup, update `prayer-svc/app.py` and rebuild only that container.
 - **LAN HTTP only** by default; admin is protected by `ADMIN_PASSWORD`. Do not expose ports 3862/2648 to the internet without adding HTTPS (e.g. a TLS reverse proxy / Caddy).
-- **No images** on the tablet UI (per design constraints); header logo/donut and day-state marks are inline SVG/CSS.
+- **No images** on the tablet UI (per design constraints); the only SVG is the small moon icon in the Prayer Times button, and all day-state marks are CSS. Dhivehi text uses the bundled Faruma font (`frontend-svc/fonts/faruma.ttf`).
 - Progress notes are kept in [`progress.log`](progress.log).

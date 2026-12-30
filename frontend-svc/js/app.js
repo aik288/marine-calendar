@@ -47,7 +47,8 @@
     healthTimer: null,
     modal: null,
     loadSeq: 0,
-    suppressClickUntil: 0
+    suppressClickUntil: 0,
+    clockTimer: null
   };
 
   function $(id) { return document.getElementById(id); }
@@ -177,6 +178,37 @@
     state.healthTimer = setInterval(function () {
       if (document.visibilityState === "visible") checkHealth();
     }, 30000);
+  }
+
+  // ------------------------------------------------------------ clock
+
+  function updateClock() {
+    var el = $("clock");
+    if (!el) return;
+    var now = new Date();
+    var h = now.getHours();
+    var m = pad2(now.getMinutes());
+    var use24 = !(state.config && state.config.display && state.config.display.time_24h === false);
+    var text;
+    if (use24) {
+      text = pad2(h) + ":" + m;
+    } else {
+      var suffix = h >= 12 ? "PM" : "AM";
+      var h12 = h % 12;
+      if (h12 === 0) h12 = 12;
+      text = h12 + ":" + m + " " + suffix;
+    }
+    el.textContent = text;
+  }
+
+  function scheduleClock() {
+    if (state.clockTimer) clearTimeout(state.clockTimer);
+    var now = new Date();
+    var delay = 60000 - (now.getSeconds() * 1000 + now.getMilliseconds()) + 100;
+    state.clockTimer = setTimeout(function () {
+      updateClock();
+      scheduleClock();
+    }, delay);
   }
 
   // ------------------------------------------------------------ weekdays
@@ -333,6 +365,7 @@
   }
 
   function render() {
+    updateClock();
     if (!state.monthData) return;
     var data = state.monthData;
     $("month-en").textContent = MONTHS_EN[data.month - 1];
@@ -646,6 +679,8 @@
 
     document.addEventListener("visibilitychange", function () {
       if (document.visibilityState !== "visible") return;
+      updateClock();
+      scheduleClock();
       checkHealth();
       if (state.monthData && Date.now() - state.monthLoadedAt > 10 * 60 * 1000) {
         loadMonth(state.year, state.month);
@@ -660,6 +695,8 @@
     if (cachedConfig) state.config = mergeConfig(cachedConfig);
     state.today = storageGet("mc:today");
     applyModules();
+    updateClock();
+    scheduleClock();
     loadConfig();
     loadMonth(null, null);
     checkHealth();
