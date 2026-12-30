@@ -542,7 +542,6 @@ html.theme-dark .day-num { color: #E9E9EF; }
 html.theme-dark .hijri { color: #8F939D; }
 html.theme-dark .weekend .day-num,
 html.theme-dark .weekend .hijri { color: #F26A55; }
-html.theme-dark .day-label { color: #F26A55; }
 html.theme-dark .has-event .day-num { border-color: #DCDCE4; }
 html.theme-dark .today .day-num::before { border-color: #F26A55; }
 html.theme-dark .strike .day-num:after { background: #6E727C; }
