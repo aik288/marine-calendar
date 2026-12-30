@@ -25,7 +25,7 @@
   - live uvicorn run of all 4 Python services + gateway-style calls: health OK, ICS subscription merged into month, admin proxies OK.
   - JS syntax validated with `esprima` for `frontend-svc/js/app.js` and `admin-svc/static/admin.js`.
 - [x] Bug fixes from review: rapid month-switch race guard (`loadSeq`), swipe-vs-tap guard, "Save selection" before loading calendars, exact `/api/holidays` gateway route.
-- [ ] Commit + push to GitHub (`origin main`).
+- [x] Commit + push to GitHub (`origin main`, commit `43dbf49`) using host git via `flatpak-spawn --host`.
 - [ ] Deploy stack via Portainer, configure admin (password, PUBLIC_BASE_URL, Google OAuth), test on tablet.
 
 ## Remaining / notes for next session
