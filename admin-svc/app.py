@@ -41,7 +41,7 @@ CREDS_PATH = DATA_DIR / "google_credentials.json"
 TOKEN_PATH = DATA_DIR / "google_token.json"
 
 ADMIN_PASSWORD = os.environ.get("ADMIN_PASSWORD", "changeme")
-PUBLIC_BASE_URL = os.environ.get("PUBLIC_BASE_URL", "http://localhost:8080").rstrip("/")
+PUBLIC_BASE_URL = os.environ.get("PUBLIC_BASE_URL", "http://localhost:2648").rstrip("/")
 CALENDAR_SVC_URL = os.environ.get("CALENDAR_SVC_URL", "http://calendar-svc:8000").rstrip("/")
 PRAYER_SVC_URL = os.environ.get("PRAYER_SVC_URL", "http://prayer-svc:8000").rstrip("/")
 HOLIDAYS_SVC_URL = os.environ.get("HOLIDAYS_SVC_URL", "http://holidays-svc:8000").rstrip("/")

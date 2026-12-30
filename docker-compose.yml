@@ -9,7 +9,7 @@ services:
   gateway:
     build: ./gateway
     ports:
-      - "${GATEWAY_PORT:-8080}:80"
+      - "${GATEWAY_PORT:-3862}:80"
     depends_on:
       - frontend-svc
       - calendar-svc
@@ -37,10 +37,12 @@ services:
   admin-svc:
     <<: *python-service
     build: ./admin-svc
+    ports:
+      - "${ADMIN_PORT:-2648}:8000"
     environment:
       - TZ=Indian/Maldives
       - ADMIN_PASSWORD=${ADMIN_PASSWORD:-changeme}
-      - PUBLIC_BASE_URL=${PUBLIC_BASE_URL:-http://localhost:8080}
+      - PUBLIC_BASE_URL=${PUBLIC_BASE_URL:-http://localhost:2648}
       - CALENDAR_SVC_URL=http://calendar-svc:8000
       - PRAYER_SVC_URL=http://prayer-svc:8000
       - HOLIDAYS_SVC_URL=http://holidays-svc:8000
