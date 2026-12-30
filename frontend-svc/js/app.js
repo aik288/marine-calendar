@@ -336,33 +336,69 @@
     });
   }
 
+  function applyCachedHolidays(year) {
+    var hc = storageGet("mc:holidays:" + year);
+    if (hc && hc.holidays) {
+      state.holidays = hc.holidays;
+      state.holidayYear = year;
+    }
+  }
+
+  function prefetchMonth(y, m) {
+    if (navigator.onLine === false) return;
+    var key = "mc:month:" + y + "-" + pad2(m);
+    fetchJSON("/api/calendar/month?year=" + y + "&month=" + m, 15000).then(function (data) {
+      if (data && data.days) storageSet(key, data);
+    }).catch(function () { /* ignore */ });
+  }
+
+  function prefetchNeighbors(y, m) {
+    var prevM = m - 1;
+    var prevY = y;
+    if (prevM < 1) { prevM = 12; prevY--; }
+    var nextM = m + 1;
+    var nextY = y;
+    if (nextM > 12) { nextM = 1; nextY++; }
+    prefetchMonth(prevY, prevM);
+    prefetchMonth(nextY, nextM);
+  }
+
   function loadMonth(year, month) {
-    var url = "/api/calendar/month";
-    if (year && month) url += "?year=" + year + "&month=" + month;
+    var now = new Date();
+    var ty = year || now.getFullYear();
+    var tm = month || (now.getMonth() + 1);
+    var url = "/api/calendar/month?year=" + ty + "&month=" + tm;
     var seq = ++state.loadSeq;
+    var cached = storageGet("mc:month:" + ty + "-" + pad2(tm));
+
+    // Show the saved copy immediately (keeps swiping snappy); refresh in background.
+    if (cached && cached.days) {
+      applyMonthData(cached);
+      applyCachedHolidays(ty);
+      render();
+    }
+
     return fetchJSON(url, 10000).then(function (data) {
       if (seq !== state.loadSeq) return data;
       applyMonthData(data);
       if (navigator.onLine !== false) setBanner(null);
       loadHolidays(data.year);
       render();
+      prefetchNeighbors(data.year, data.month);
       return data;
     }).catch(function () {
       if (seq !== state.loadSeq) return;
-      var now = new Date();
-      var y = year || now.getFullYear();
-      var m = month || (now.getMonth() + 1);
-      var cached = storageGet("mc:month:" + y + "-" + pad2(m));
       if (cached && cached.days) {
-        applyMonthData(cached);
-        var hc = storageGet("mc:holidays:" + y);
-        if (hc && hc.holidays) {
-          state.holidays = hc.holidays;
-          state.holidayYear = y;
-        }
+        checkHealth();
+        return;
+      }
+      var cachedNow = storageGet("mc:month:" + ty + "-" + pad2(tm));
+      if (cachedNow && cachedNow.days) {
+        applyMonthData(cachedNow);
+        applyCachedHolidays(ty);
         render();
       } else if (!state.monthData) {
-        buildFallbackMonth(y, m);
+        buildFallbackMonth(ty, tm);
         render();
       }
       checkHealth();

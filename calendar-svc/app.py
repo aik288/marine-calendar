@@ -8,11 +8,13 @@ Exposes:
 """
 
 import asyncio
+import hashlib
 import json
 import os
 import tempfile
 import time
 from calendar import monthrange
+from contextlib import asynccontextmanager
 from datetime import date, datetime, time as dtime, timedelta
 from pathlib import Path
 from urllib.parse import quote
@@ -58,7 +60,25 @@ DEFAULT_CONFIG = {
     "display": {"time_24h": True, "strike_passed_days": False},
 }
 
-app = FastAPI(title="calendar-svc")
+REFRESH_SECONDS = max(15, int(os.environ.get("CALENDAR_REFRESH_SECONDS", "300") or 300))
+CHECK_SECONDS = 15
+MAX_CACHED_MONTHS = 36
+
+
+@asynccontextmanager
+async def _lifespan(_app):
+    task = asyncio.create_task(_refresh_loop())
+    try:
+        yield
+    finally:
+        task.cancel()
+        try:
+            await task
+        except asyncio.CancelledError:
+            pass
+
+
+app = FastAPI(title="calendar-svc", lifespan=_lifespan)
 
 
 # --------------------------------------------------------------------------- helpers
@@ -515,14 +535,34 @@ async def health():
     return {"status": "ok", "service": "calendar-svc"}
 
 
-@app.get("/api/calendar/month")
-async def month(year: int = Query(None), month: int = Query(None)):
-    now = datetime.now(TZ)
-    y = int(year) if year is not None else now.year
-    m = int(month) if month is not None else now.month
-    if not (1 <= m <= 12) or not (1900 <= y <= 2200):
-        raise HTTPException(status_code=400, detail="invalid year/month")
+# --------------------------------------------------------------------------- month cache / polling
 
+_month_cache: dict = {}
+_month_locks: dict = {}
+_refreshing_keys: set = set()
+
+
+def _data_sig() -> str:
+    """Fingerprint of the settings that affect month data (config + Google auth)."""
+    cfg = _read_json(CONFIG_PATH, {}) or {}
+    creds = _read_json(CREDS_PATH, {}) or {}
+    token = _read_json(TOKEN_PATH, {}) or {}
+    payload = json.dumps(
+        [
+            cfg,
+            creds.get("client_id"),
+            creds.get("client_secret"),
+            token.get("refresh_token"),
+        ],
+        sort_keys=True,
+        ensure_ascii=False,
+        separators=(",", ":"),
+    )
+    return hashlib.sha256(payload.encode("utf-8")).hexdigest()
+
+
+async def _compute_month(y: int, m: int) -> dict:
+    now = datetime.now(TZ)
     first = date(y, m, 1)
     last = date(y, m, monthrange(y, m)[1])
     days = _build_days(y, m)
@@ -541,6 +581,117 @@ async def month(year: int = Query(None), month: int = Query(None)):
         "days": list(days.values()),
         "warnings": warnings,
     }
+
+
+def _store_month(key, sig: str, data: dict) -> None:
+    _month_cache[key] = {"sig": sig, "fetched_at": time.time(), "data": data}
+    if len(_month_cache) > MAX_CACHED_MONTHS:
+        ordered = sorted(_month_cache.items(), key=lambda kv: kv[1]["fetched_at"])
+        for k, _ in ordered[: len(_month_cache) - MAX_CACHED_MONTHS]:
+            _month_cache.pop(k, None)
+
+
+def _snapshot(entry: dict) -> dict:
+    data = dict(entry["data"])
+    data["today"] = datetime.now(TZ).date().isoformat()
+    return data
+
+
+async def _refresh_key(y: int, m: int) -> None:
+    key = (y, m)
+    try:
+        lock = _month_locks.setdefault(key, asyncio.Lock())
+        async with lock:
+            sig = _data_sig()
+            data = await _compute_month(y, m)
+            _store_month(key, sig, data)
+    except asyncio.CancelledError:
+        raise
+    except Exception:
+        pass
+
+
+def _schedule_refresh(y: int, m: int) -> None:
+    key = (y, m)
+    if key in _refreshing_keys:
+        return
+    _refreshing_keys.add(key)
+
+    def _done(_task, k=key):
+        _refreshing_keys.discard(k)
+
+    task = asyncio.create_task(_refresh_key(y, m))
+    task.add_done_callback(_done)
+
+
+async def _get_month_data(y: int, m: int) -> dict:
+    key = (y, m)
+    sig = _data_sig()
+    entry = _month_cache.get(key)
+    if entry and entry["sig"] == sig:
+        if time.time() - entry["fetched_at"] > REFRESH_SECONDS:
+            _schedule_refresh(y, m)
+        return _snapshot(entry)
+
+    lock = _month_locks.setdefault(key, asyncio.Lock())
+    async with lock:
+        sig = _data_sig()
+        entry = _month_cache.get(key)
+        if entry and entry["sig"] == sig:
+            if time.time() - entry["fetched_at"] > REFRESH_SECONDS:
+                _schedule_refresh(y, m)
+            return _snapshot(entry)
+        data = await _compute_month(y, m)
+        _store_month(key, sig, data)
+        return _snapshot(_month_cache[key])
+
+
+def _hot_keys() -> list:
+    now = datetime.now(TZ)
+    y, m = now.year, now.month
+    keys = [(y, m)]
+    for delta in (-1, 1):
+        mm = m + delta
+        yy = y
+        if mm < 1:
+            mm = 12
+            yy -= 1
+        elif mm > 12:
+            mm = 1
+            yy += 1
+        keys.append((yy, mm))
+    return keys
+
+
+async def _refresh_loop() -> None:
+    # Warm the current month + neighbours immediately, then every REFRESH_SECONDS.
+    while True:
+        try:
+            sig = _data_sig()
+            now = time.time()
+            stale = []
+            for (y, m) in _hot_keys():
+                entry = _month_cache.get((y, m))
+                if entry and entry["sig"] == sig and (now - entry["fetched_at"]) < REFRESH_SECONDS:
+                    continue
+                stale.append(_refresh_key(y, m))
+            if stale:
+                await asyncio.gather(*stale)
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            pass
+        await asyncio.sleep(min(CHECK_SECONDS, REFRESH_SECONDS))
+
+
+@app.get("/api/calendar/month")
+async def month(year: int = Query(None), month: int = Query(None)):
+    now = datetime.now(TZ)
+    y = int(year) if year is not None else now.year
+    m = int(month) if month is not None else now.month
+    if not (1 <= m <= 12) or not (1900 <= y <= 2200):
+        raise HTTPException(status_code=400, detail="invalid year/month")
+    return await _get_month_data(y, m)
 
 
 @app.get("/internal/status")

@@ -21,7 +21,7 @@ Each concern runs in its **own container** so it can be updated, restarted or re
 |---|---|---|
 | `gateway` | `gateway/` | Nginx reverse proxy on host port **3862** (tablet-facing). Routes the read APIs to services, everything else to the tablet UI. |
 | `frontend-svc` | `frontend-svc/` | Static tablet UI (HTML/CSS/JS + fonts) served by nginx. |
-| `calendar-svc` | `calendar-svc/` | Month grid data (Hijri dates via `hijridate`), Google Calendar events (OAuth refresh token), ICS subscription calendars. |
+| `calendar-svc` | `calendar-svc/` | Month grid data (Hijri dates via `hijridate`), Google Calendar events (OAuth refresh token), ICS subscription calendars. Caches months in memory and refreshes the current month + neighbours in the background every `CALENDAR_REFRESH_SECONDS` (default 300s), so the tablet gets instant responses. |
 | `prayer-svc` | `prayer-svc/` | Scrapes today's prayer times from fuvahmulah.gov.mv, caches once per day, serves stale cache on failure. |
 | `holidays-svc` | `holidays-svc/` | Parses the Maldives public holidays ICS and caches it. |
 | `admin-svc` | `admin-svc/` | Admin web UI (`/admin/`), config API and OAuth callback, published directly on host port **2648**. Owns `/data/config.json` and Google credentials/token files. |
@@ -68,6 +68,7 @@ Admin PC ──► admin-svc:2648 (direct)
    - `ADMIN_PORT` (default `2648`) — host port for the admin UI / OAuth.
    - `ADMIN_PASSWORD` — password for `/admin/` (change it!).
    - `PUBLIC_BASE_URL` — public URL of the **admin** port, e.g. `http://192.168.1.50:2648`. **The Google OAuth redirect URI is `PUBLIC_BASE_URL` + `/api/admin/oauth/callback`.**
+   - `CALENDAR_REFRESH_SECONDS` (default `300`) — how often `calendar-svc` re-fetches Google/ICS events for the current month and its neighbours in the background.
 4. Deploy the stack. The first build installs Python deps (needs internet on the Docker host).
 5. Open `http://<server-lan-ip>:2648/admin/` from your PC/phone to configure.
 
@@ -156,7 +157,7 @@ Serve `frontend-svc/` with any static server and proxy `/api/*`, `/health`, `/ad
 - `GET /api/config` — public: `{modules, display}` where `display` = `{time_24h, strike_passed_days, night_mode, night_start, night_end}`.
 - `GET /api/calendar/month?year=YYYY&month=M` —
   `{year, month, today, warnings[], days: [{date, day, weekday(0=Sun), hijri:{day,month,year,month_name,month_start}, events:[{title,time,all_day,color,location,critical}]}]}`
-  Events are pre-expanded per day (multi-day and recurring handled). `warnings` may include `google_not_connected`, `google_auth_error`, `google_calendar_error:<id>`, `subscription_error:<name>`.
+  Events are pre-expanded per day (multi-day and recurring handled). `warnings` may include `google_not_connected`, `google_auth_error`, `google_calendar_error:<id>`, `subscription_error:<name>`. Month responses are served from `calendar-svc`'s in-memory cache (warmed for the current month and neighbours by a background poller every `CALENDAR_REFRESH_SECONDS`; a cache miss computes on demand and is then cached). The tablet also renders any cached month from `localStorage` immediately and refreshes it in the background.
 - `GET /api/prayer/today[?refresh=1]` — `{source_date, gregorian, hijri, times:[{key,name,time}], stale, fetched_at}`.
 - `GET /api/holidays?year=YYYY[&refresh=1]` — `{year, holidays:{YYYY-MM-DD: name}, stale, fetched_at}`.
 - Admin endpoints (cookie auth via `POST /api/admin/login`): see `admin-svc/app.py` header. OAuth: `GET /api/admin/oauth/start` → Google → `GET /api/admin/oauth/callback`.

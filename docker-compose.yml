@@ -25,6 +25,9 @@ services:
   calendar-svc:
     <<: *python-service
     build: ./calendar-svc
+    environment:
+      - TZ=Indian/Maldives
+      - CALENDAR_REFRESH_SECONDS=${CALENDAR_REFRESH_SECONDS:-300}
 
   prayer-svc:
     <<: *python-service
