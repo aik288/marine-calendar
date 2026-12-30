@@ -252,6 +252,7 @@ body.month-snap-back .bottom-bar {
   height: 61vh;
   border-collapse: collapse;
   padding: 0 0.6vw;
+  contain: layout style;
 }
 .week-row { display: table-row; }
 .day-cell {
@@ -262,6 +263,7 @@ body.month-snap-back .bottom-bar {
   padding: 0.6vh 0.7vw 0.15vh 1.1vw;
   overflow: hidden;
   cursor: pointer;
+  contain: layout style paint;
 }
 .day-cell.empty { cursor: default; }
 
@@ -297,20 +299,15 @@ body.month-snap-back .bottom-bar {
   padding: 0.1vh 0.4vw;
 }
 .hijri-line {
-  display: -webkit-flex;
-  display: flex;
-  -webkit-align-items: center;
-  align-items: center;
+  display: block;
   margin-top: 0.6vh;
-  min-width: 0;
+  white-space: nowrap;
+  font-size: 0;
 }
 .day-dots {
-  display: block;
-  -webkit-flex: none;
-  flex: none;
-  height: auto;
-  padding-top: 0;
+  display: inline-block;
   margin-left: 0.5vw;
+  vertical-align: middle;
   line-height: 0;
   white-space: nowrap;
 }
@@ -332,10 +329,8 @@ body.month-snap-back .bottom-bar {
 .day-cell.passed .hijri,
 .day-cell.passed .day-dots { opacity: 0.45; }
 .hijri {
-  -webkit-flex: 0 1 auto;
-  flex: 0 1 auto;
-  min-width: 0;
-  margin-top: 0;
+  display: inline-block;
+  vertical-align: middle;
   font-family: "Noto Naskh Arabic", "Noto Sans Arabic", serif;
   font-size: 1.88vh;
   line-height: 1.22;
@@ -399,6 +394,7 @@ body.month-snap-back .bottom-bar {
   -webkit-align-items: stretch;
   align-items: stretch;
   height: 13.2vh;
+  contain: layout style;
 }
 .holiday-list {
   -webkit-flex: 1;
@@ -407,6 +403,8 @@ body.month-snap-back .bottom-bar {
   padding: 0.8vh 2vw 0.6vh 5vw;
   overflow-y: auto;
   -webkit-overflow-scrolling: touch;
+  will-change: transform;
+  contain: layout style paint;
 }
 .holiday-entry {
   display: inline-block;

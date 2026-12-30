@@ -430,6 +430,141 @@ def _finalize_days(days: dict) -> None:
             ev.pop("_sort", None)
 
 
+def _merge_consecutive(items: list, key: str = "name") -> list:
+    """Merge consecutive items with same key value."""
+    if not items:
+        return []
+    out = [dict(items[0])]
+    for it in items[1:]:
+        last = out[-1]
+        if it.get(key) == last.get(key) and it.get("start") == last.get("end", last["start"]) + 1:
+            last["end"] = it["end"]
+        else:
+            out.append(dict(it))
+    return out
+
+
+def _build_agenda(days: dict, holidays: dict, moe_events: list, today_iso: str) -> list:
+    """Pre-compute merged agenda entries for bottom list."""
+    entries = []
+    month_prefix = today_iso[:7] + "-"  # e.g. "2026-01-"
+    
+    # Holidays (order 0)
+    hol_items = []
+    for d, name in holidays.items():
+        if not d.startswith(month_prefix):
+            continue
+        try:
+            day_num = int(d[8:10])
+        except Exception:
+            continue
+        hol_items.append({"start": day_num, "end": day_num, "name": name, "type": "holiday", "order": 0})
+    hol_items.sort(key=lambda x: x["start"])
+    hol_merged = _merge_consecutive(hol_items, "name")
+    entries.extend(hol_merged)
+
+    # MOE events (order 1) - clamp to month bounds
+    moe_items = []
+    for ev in moe_events:
+        if not ev.get("start") or not ev.get("end"):
+            continue
+        if ev["end"] < month_prefix + "01" or ev["start"] > month_prefix + "31":
+            continue
+        ms = max(ev["start"], month_prefix + "01")
+        me = min(ev["end"], month_prefix + "31")
+        if me < ms:
+            continue
+        moe_items.append({"start": ms, "end": me, "name": ev.get("title", "Academic event"), "type": "moe", "order": 1})
+    moe_items.sort(key=lambda x: (x["start"], x["end"], x["name"]))
+    # Merge by name + overlapping/adjacent
+    moe_merged = []
+    for it in moe_items:
+        last = moe_merged[-1] if moe_merged else None
+        if last and it["name"].strip().lower() == last["name"].strip().lower():
+            it_start = int(it["start"][8:10])
+            it_end = int(it["end"][8:10])
+            last_end = int(last["end"][8:10])
+            if it_start <= last_end + 1:
+                if it_end > last_end:
+                    last["end"] = it["end"]
+                continue
+        moe_merged.append(it)
+    for it in moe_merged:
+        entries.append({"start": int(it["start"][8:10]), "end": int(it["end"][8:10]), "name": it["name"], "type": "moe", "order": 1})
+
+    # Critical events (order 2) - from calendar events
+    crit_items = []
+    for day_iso, bucket in days.items():
+        if not day_iso.startswith(month_prefix):
+            continue
+        day_num = int(day_iso[8:10])
+        seen = set()
+        for ev in bucket.get("events", []):
+            if not ev.get("critical"):
+                continue
+            key = ev["title"] + "|" + ev.get("time", "") + "|" + ev.get("location", "")
+            if key in seen:
+                continue
+            seen.add(key)
+            crit_items.append({"start": day_num, "end": day_num, "name": ev["title"], "type": "critical", "order": 2})
+    # Group consecutive same critical events
+    crit_items.sort(key=lambda x: (x["start"], x["name"]))
+    crit_merged = _merge_consecutive(crit_items, "name")
+    entries.extend(crit_merged)
+
+    entries.sort(key=lambda x: (x["start"], x["order"], x["end"], x["name"]))
+    return entries
+
+
+def _build_day_classes(days: dict, holidays: dict, moe_events: list, today_iso: str, strike_passed: bool) -> dict:
+    """Pre-compute CSS classes for each day cell."""
+    out = {}
+    month_prefix = today_iso[:7] + "-"
+    
+    # Build MOE lookup per date
+    moe_dates = set()
+    for ev in moe_events:
+        if not ev.get("start") or not ev.get("end"):
+            continue
+        s = ev["start"]
+        e = ev["end"]
+        # Simple range check
+        cur = s
+        while cur <= e:
+            if cur.startswith(month_prefix):
+                moe_dates.add(cur)
+            # increment date
+            try:
+                y, m, d = map(int, cur.split("-"))
+                cur_dt = date(y, m, d) + timedelta(days=1)
+                cur = cur_dt.isoformat()
+            except Exception:
+                break
+    
+    for day_iso, bucket in days.items():
+        if not day_iso.startswith(month_prefix):
+            continue
+        d = int(day_iso[8:10])
+        cls = ["day-cell"]
+        weekday = bucket.get("weekday", 0)
+        if weekday == 5 or weekday == 6:
+            cls.append("weekend")
+        if day_iso == today_iso:
+            cls.append("today")
+        elif day_iso < today_iso:
+            cls.append("passed")
+            if strike_passed:
+                cls.append("strike")
+        if holidays.get(day_iso):
+            cls.append("has-holiday")
+        if bucket.get("events"):
+            cls.append("has-event")
+        if day_iso in moe_dates:
+            cls.append("has-moe")
+        out[day_iso] = " ".join(cls)
+    return out
+
+
 async def _add_google_events(days, first, last, cfg, warnings):
     cal_ids = [
         c for c in (cfg["google"].get("calendar_ids") or []) if isinstance(c, str) and c
@@ -574,12 +709,37 @@ async def _compute_month(y: int, m: int) -> dict:
         await _add_subscription_events(days, first, last, cfg, warnings)
 
     _finalize_days(days)
+
+    # Fetch holidays for the year (if enabled)
+    holidays = {}
+    if cfg["modules"].get("holidays", True):
+        try:
+            from holidays_svc import fetch_holidays  # type: ignore
+        except Exception:
+            pass
+        # Call holidays-svc directly via HTTP to avoid circular import
+        # We'll fetch via the internal network in the response handler
+        pass  # Will be fetched in _get_month_data to keep _compute_month pure
+
+    # Fetch MOE events for the year (if enabled)
+    moe_events = []
+    if cfg["modules"].get("moe_calendar", True):
+        try:
+            from moe_svc import fetch_moe  # type: ignore
+        except Exception:
+            pass
+        pass  # Will be fetched in _get_month_data
+
+    strike_passed = bool(cfg["display"].get("strike_passed_days", False))
+    today_iso = now.date().isoformat()
+
     return {
         "year": y,
         "month": m,
-        "today": now.date().isoformat(),
+        "today": today_iso,
         "days": list(days.values()),
         "warnings": warnings,
+        "strike_passed": strike_passed,
     }
 
 
@@ -624,6 +784,28 @@ def _schedule_refresh(y: int, m: int) -> None:
     task.add_done_callback(_done)
 
 
+async def _fetch_holidays(year: int) -> dict:
+    try:
+        async with httpx.AsyncClient(timeout=10) as client:
+            resp = await client.get(f"http://holidays-svc:8000/api/holidays?year={year}")
+            if resp.status_code == 200:
+                return resp.json().get("holidays", {})
+    except Exception:
+        pass
+    return {}
+
+
+async def _fetch_moe(year: int) -> list:
+    try:
+        async with httpx.AsyncClient(timeout=15) as client:
+            resp = await client.get(f"http://moe-svc:8000/api/moe?year={year}")
+            if resp.status_code == 200:
+                return resp.json().get("events", [])
+    except Exception:
+        pass
+    return []
+
+
 async def _get_month_data(y: int, m: int) -> dict:
     key = (y, m)
     sig = _data_sig()
@@ -642,6 +824,53 @@ async def _get_month_data(y: int, m: int) -> dict:
                 _schedule_refresh(y, m)
             return _snapshot(entry)
         data = await _compute_month(y, m)
+        
+        # Fetch holidays and MOE for agenda
+        cfg = load_config()
+        holidays = {}
+        if cfg["modules"].get("holidays", True):
+            holidays = await _fetch_holidays(y)
+        moe_events = []
+        if cfg["modules"].get("moe_calendar", True):
+            moe_events = await _fetch_moe(y)
+        
+        today_iso = data["today"]
+        strike_passed = data.get("strike_passed", False)
+        
+        # Build agenda
+        data["agenda"] = _build_agenda(
+            {d["date"]: d for d in data["days"]},
+            holidays,
+            moe_events,
+            today_iso
+        )
+        
+        # Build day classes
+        data["day_classes"] = _build_day_classes(
+            {d["date"]: d for d in data["days"]},
+            holidays,
+            moe_events,
+            today_iso,
+            strike_passed
+        )
+        
+        # Hijri range
+        days_list = data["days"]
+        if days_list:
+            firstH = days_list[0].get("hijri")
+            lastH = days_list[-1].get("hijri")
+            if firstH and lastH:
+                if firstH["month"] == lastH["month"] and firstH["year"] == lastH["year"]:
+                    data["hijri_range"] = f'{HIJRI_MONTHS_AR[firstH["month"] - 1]} {firstH["year"]}'
+                elif firstH["year"] == lastH["year"]:
+                    data["hijri_range"] = f'{HIJRI_MONTHS_AR[firstH["month"] - 1]} \u2013 {HIJRI_MONTHS_AR[lastH["month"] - 1]} {lastH["year"]}'
+                else:
+                    data["hijri_range"] = f'{HIJRI_MONTHS_AR[firstH["month"] - 1]} {firstH["year"]} \u2013 {HIJRI_MONTHS_AR[lastH["month"] - 1]} {lastH["year"]}'
+            else:
+                data["hijri_range"] = ""
+        else:
+            data["hijri_range"] = ""
+        
         _store_month(key, sig, data)
         return _snapshot(_month_cache[key])
 

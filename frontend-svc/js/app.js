@@ -483,33 +483,34 @@
     return out;
   }
 
-  function monthMotionElements() {
-    var els = [];
-    var title = document.querySelector(".title-block");
-    var grid = $("grid");
-    var bottom = document.querySelector(".bottom-bar");
-    if (title) els.push(title);
-    if (grid) els.push(grid);
-    if (bottom) els.push(bottom);
-    return els;
+  var motionEls = null;
+
+  function cacheMotionElements() {
+    motionEls = [
+      document.querySelector(".title-block"),
+      $("grid"),
+      document.querySelector(".bottom-bar")
+    ].filter(Boolean);
   }
 
   function setMonthMotion(offsetPx, opacity) {
-    var els = monthMotionElements();
+    if (!motionEls) cacheMotionElements();
     var t = "translate3d(0," + offsetPx.toFixed(2) + "px,0)";
-    for (var i = 0; i < els.length; i++) {
-      els[i].style.webkitTransform = t;
-      els[i].style.transform = t;
-      els[i].style.opacity = String(opacity);
+    for (var i = 0; i < motionEls.length; i++) {
+      var el = motionEls[i];
+      el.style.webkitTransform = t;
+      el.style.transform = t;
+      el.style.opacity = String(opacity);
     }
   }
 
   function clearMonthMotion() {
-    var els = monthMotionElements();
-    for (var i = 0; i < els.length; i++) {
-      els[i].style.webkitTransform = "";
-      els[i].style.transform = "";
-      els[i].style.opacity = "";
+    if (!motionEls) return;
+    for (var i = 0; i < motionEls.length; i++) {
+      var el = motionEls[i];
+      el.style.webkitTransform = "";
+      el.style.transform = "";
+      el.style.opacity = "";
     }
   }
 
@@ -597,42 +598,19 @@
     $("month-en").textContent = MONTHS_EN[data.month - 1];
     $("month-dv-name").textContent = MONTHS_DV[data.month - 1];
     $("month-year").textContent = data.year;
-
-    var days = data.days || [];
-    if (days.length) {
-      var firstH = days[0].hijri;
-      var lastH = days[days.length - 1].hijri;
-      if (firstH && lastH) {
-        var range;
-        if (firstH.month === lastH.month && firstH.year === lastH.year) {
-          range = HIJRI_MONTHS_AR[firstH.month - 1] + " " + toArabicDigits(firstH.year);
-        } else if (firstH.year === lastH.year) {
-          range = HIJRI_MONTHS_AR[firstH.month - 1] + " – " + HIJRI_MONTHS_AR[lastH.month - 1] + " " + toArabicDigits(lastH.year);
-        } else {
-          range = HIJRI_MONTHS_AR[firstH.month - 1] + " " + toArabicDigits(firstH.year) + " – " +
-            HIJRI_MONTHS_AR[lastH.month - 1] + " " + toArabicDigits(lastH.year);
-        }
-        $("hijri-range").textContent = range;
-      } else {
-        $("hijri-range").textContent = "";
-      }
-    }
+    $("hijri-range").textContent = data.hijri_range || "";
 
     renderGrid(data);
     renderHolidayList(data);
     applyModules();
   }
 
-  function appendDot(container, cls) {
-    var dot = document.createElement("i");
-    dot.className = "cal-dot " + cls;
-    dot.setAttribute("aria-hidden", "true");
-    container.appendChild(dot);
+  function appendDot(cls) {
+    return '<i class="cal-dot ' + cls + '" aria-hidden="true"></i>';
   }
 
   function renderGrid(data) {
     var grid = $("grid");
-    grid.innerHTML = "";
     var days = data.days || [];
     if (!days.length) return;
 
@@ -643,87 +621,73 @@
     for (i = 0; i < days.length; i++) cells.push(days[i]);
     while (cells.length % 7 !== 0) cells.push(null);
 
-    var holidays = state.config.modules.holidays ? state.holidays : {};
-    var strikeOn = state.config.display.strike_passed_days === true;
+    var dayClasses = data.day_classes || {};
 
+    var html = [];
     for (var r = 0; r < cells.length / 7; r++) {
-      var row = document.createElement("div");
-      row.className = "week-row";
+      html.push('<div class="week-row">');
       for (var c = 0; c < 7; c++) {
         var day = cells[r * 7 + c];
-        var cell = document.createElement("div");
-        cell.className = "day-cell";
         if (!day) {
-          cell.className += " empty";
-          row.appendChild(cell);
+          html.push('<div class="day-cell empty"></div>');
           continue;
         }
-        var weekend = day.weekday === 5 || day.weekday === 6;
-        if (weekend) cell.className += " weekend";
-        if (state.today && day.date === state.today) cell.className += " today";
-        if (state.today && day.date < state.today) cell.className += " passed";
-        if (strikeOn && state.today && day.date < state.today) cell.className += " strike";
+        var cls = dayClasses[day.date] || "day-cell";
 
-        var holidayName = holidays[day.date] || "";
-        if (holidayName) cell.className += " has-holiday";
+        html.push('<div class="', cls, '" data-date="', day.date, '">');
+
+        // day-note
         var events = day.events || [];
-        if (events.length) cell.className += " has-event";
-        var moeEvents = moeEventsForDate(day.date);
-        cell.setAttribute("data-date", day.date);
-
-        var note = document.createElement("div");
-        note.className = "day-note";
         if (events.length) {
-          note.textContent = events[0].title + (events.length > 1 ? " +" + (events.length - 1) : "");
-          note.style.color = events[0].color || "#5BB8BD";
+          var ev0 = events[0];
+          html.push('<div class="day-note" style="color:', (ev0.color || "#5BB8BD"), '">',
+            ev0.title, (events.length > 1 ? " +" + (events.length - 1) : ""), '</div>');
+        } else {
+          html.push('<div class="day-note"></div>');
         }
-        cell.appendChild(note);
 
-        var main = document.createElement("div");
-        main.className = "day-main";
-        var stack = document.createElement("div");
-        stack.className = "day-stack";
-        var num = document.createElement("span");
-        num.className = "day-num";
-        num.textContent = pad2(day.day);
-        stack.appendChild(num);
-        main.appendChild(stack);
-        cell.appendChild(main);
+        // day-num
+        html.push('<div class="day-main"><div class="day-stack"><span class="day-num">', pad2(day.day), '</span></div></div>');
 
-        var hijriLine = document.createElement("div");
-        hijriLine.className = "hijri-line";
-        var hij = document.createElement("div");
-        hij.className = "hijri";
+        // hijri-line with dots inline
+        html.push('<div class="hijri-line">');
         if (day.hijri) {
+          var hcls = "hijri";
+          var htext;
           if (day.hijri.month_start) {
-            hij.textContent = day.hijri.month_name;
-            hij.className += " hijri-month";
+            hcls += " hijri-month";
+            htext = day.hijri.month_name;
           } else {
-            hij.textContent = toArabicDigits(day.hijri.day);
+            htext = toArabicDigits(day.hijri.day);
           }
-          hij.setAttribute("lang", "ar");
-          hij.setAttribute("dir", "ltr");
+          html.push('<span class="', hcls, '" lang="ar" dir="ltr">', htext, '</span>');
+        } else {
+          html.push('<span class="hijri"></span>');
         }
-        hijriLine.appendChild(hij);
 
-        var dots = document.createElement("span");
-        dots.className = "day-dots";
-        if (holidayName) appendDot(dots, "dot-holiday");
-        var hasNormalEvent = false;
-        var hasCriticalEvent = false;
+        // dots - backend includes has-moe class but we still need to render the actual dots
+        // For now, render dots based on events (backend doesn't send dot types)
+        html.push('<span class="day-dots">');
+        var hasNormalEvent = false, hasCriticalEvent = false, hasHoliday = false;
         for (i = 0; i < events.length; i++) {
           if (events[i].critical) hasCriticalEvent = true;
           else hasNormalEvent = true;
         }
-        if (hasNormalEvent) appendDot(dots, "dot-event");
-        if (hasCriticalEvent) appendDot(dots, "dot-critical");
-        if (moeEvents.length) appendDot(dots, "dot-moe");
-        hijriLine.appendChild(dots);
-        cell.appendChild(hijriLine);
-        row.appendChild(cell);
+        // Check for holiday from state.holidays
+        if (state.holidays && state.holidays[day.date]) hasHoliday = true;
+        // MOE events
+        var moeEvents = moeEventsForDate(day.date);
+        if (hasHoliday) html.push(appendDot("dot-holiday"));
+        if (hasNormalEvent) html.push(appendDot("dot-event"));
+        if (hasCriticalEvent) html.push(appendDot("dot-critical"));
+        if (moeEvents.length) html.push(appendDot("dot-moe"));
+        html.push('</span></div>'); // close day-dots, hijri-line
+
+        html.push('</div>'); // close day-cell
       }
-      grid.appendChild(row);
+      html.push('</div>'); // close week-row
     }
+    grid.innerHTML = html.join("");
   }
 
   function calendarEventKey(ev) {
@@ -866,7 +830,7 @@
       return;
     }
     show(el, true);
-    var entries = buildMonthAgenda(data);
+    var entries = data.agenda || [];
 
     if (!entries.length) {
       var empty = document.createElement("div");
@@ -877,21 +841,15 @@
     }
 
     var mon = MONTHS_SHORT[data.month - 1];
+    var html = [];
     entries.forEach(function (g) {
-      var item = document.createElement("span");
-      item.className = "holiday-entry";
-      var dot = document.createElement("i");
-      dot.className = "hdot dot-" + g.type;
-      dot.setAttribute("aria-hidden", "true");
-      var date = document.createElement("b");
-      date.textContent = (g.start === g.end ? pad2(g.start) : pad2(g.start) + "\u2013" + pad2(g.end)) + " " + mon;
-      var name = document.createElement("span");
-      name.textContent = g.name;
-      item.appendChild(dot);
-      item.appendChild(date);
-      item.appendChild(name);
-      el.appendChild(item);
+      html.push('<span class="holiday-entry">');
+      html.push('<i class="hdot dot-' + g.type + '" aria-hidden="true"></i>');
+      html.push('<b>', (g.start === g.end ? pad2(g.start) : pad2(g.start) + "\u2013" + pad2(g.end)), ' ', mon, '</b>');
+      html.push('<span>', g.name, '</span>');
+      html.push('</span>');
     });
+    el.innerHTML = html.join("");
   }
 
   // ------------------------------------------------------------ modals
