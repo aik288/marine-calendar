@@ -30,7 +30,8 @@
 - [x] Deployed by user via Portainer (tablet screenshots at 800×1280 confirmed calendar, day modal, prayer times working).
 - [x] Tablet UI fixes from user feedback: removed top-right donut/"Events / Holidays" legend and the coral burst logo; replaced header-right with a live clock (tablet local time, 24h or 12h per display config, minute-aligned updates) plus Hijri range; bundled and applied Faruma (`frontend-svc/fonts/faruma.ttf`) for Dhivehi month/weekday names; enlarged weekday Thaana labels.
 - [x] Automatic day/night theme: light mode during the day, dark mode at night. Driven by the tablet's local clock on each minute tick, with a night window (default 19:00–06:00, supports wrap-around) plus optional `night_mode` on/off. Dark palette for header, weekday bar, grid, hairlines, day states, event box/today circle, prayer button and both modals; event colors lightened automatically when dark at night. Configurable in admin Display section (`night_mode`, `night_start`, `night_end`); existing config files pick up the new defaults automatically. Verified admin config API/merge/public config + JS syntax.
-- [ ] Rebuild `frontend-svc` and `admin-svc` in Portainer (or `docker compose up -d --build frontend-svc admin-svc`) to apply UI/theme changes; configure admin (password, PUBLIC_BASE_URL, Google OAuth), test on tablet.
+- [x] Header: Gregorian year now shown after the Dhivehi month name (e.g. `ޖެނުއަރީ 2026`), in the same coral title block; uses the displayed month's year so swiping across December/January updates it.
+- [ ] Rebuild `frontend-svc` (and `admin-svc` if not already rebuilt for night-mode settings) in Portainer (or `docker compose up -d --build frontend-svc admin-svc`) to apply UI/theme changes; configure admin (password, PUBLIC_BASE_URL, Google OAuth), test on tablet.
 
 ## Remaining / notes for next session
 

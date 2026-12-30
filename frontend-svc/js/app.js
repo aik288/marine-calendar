@@ -433,7 +433,8 @@
     if (!state.monthData) return;
     var data = state.monthData;
     $("month-en").textContent = MONTHS_EN[data.month - 1];
-    $("month-dv").textContent = MONTHS_DV[data.month - 1];
+    $("month-dv-name").textContent = MONTHS_DV[data.month - 1];
+    $("month-year").textContent = data.year;
 
     var days = data.days || [];
     if (days.length) {

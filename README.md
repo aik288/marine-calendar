@@ -2,7 +2,7 @@
 
 A bilingual (Dhivehi / English) wall-calendar display for a **Huawei MediaPad T3 10 (AGS-W09)** tablet in portrait kiosk mode, backed by a small Docker stack you deploy with **Portainer**.
 
-- Recreates the printed "Marine Calendar" layout: coral month title + Thaana name (Faruma font), live current-time clock + Hijri range in the header, Sunday-start grid, coral weekends, Hijri sub-dates, hand-drawn-style boxes/circles/strikes (all drawn with CSS — **no images**).
+- Recreates the printed "Marine Calendar" layout: coral month title + Thaana name (Faruma font) with the Gregorian year after it, live current-time clock + Hijri range in the header, Sunday-start grid, coral weekends, Hijri sub-dates, hand-drawn-style boxes/circles/strikes (all drawn with CSS — **no images**).
 - Shows events from your **Google Calendar** (plus any ICS subscription calendars).
 - Shows **Maldives public holidays** from Google's "Holidays in Maldives" calendar.
 - **Prayer Times** sub-menu, scraped live from `fuvahmulah.gov.mv` (the source with correct local offsets).
