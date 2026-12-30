@@ -32,17 +32,13 @@
   ];
   var ARABIC_DIGITS = ["٠", "١", "٢", "٣", "٤", "٥", "٦", "٧", "٨", "٩"];
   var MOE_COLOR = "#98D07C";
-  var MOE_COLOR_DARK = "#ADE39A";
 
   function defaultConfig() {
     return {
       modules: { google_calendar: true, prayer_times: true, holidays: true, moe_calendar: true },
       display: {
         time_24h: true,
-        strike_passed_days: false,
-        night_mode: true,
-        night_start: "19:00",
-        night_end: "06:00"
+        strike_passed_days: false
       }
     };
   }
@@ -64,7 +60,7 @@
     suppressClickUntil: 0,
     clockTimer: null,
     monthAnimTimer: null,
-    isNight: null
+    monthSnapTimer: null
   };
 
   function $(id) { return document.getElementById(id); }
@@ -96,10 +92,6 @@
     try { localStorage.setItem(key, JSON.stringify(value)); } catch (e) { /* ignore */ }
   }
 
-  function validTime(value, fallback) {
-    return (typeof value === "string" && /^([01][0-9]|2[0-3]):[0-5][0-9]$/.test(value)) ? value : fallback;
-  }
-
   function mergeConfig(cfg) {
     var out = defaultConfig();
     if (cfg && cfg.modules) {
@@ -111,9 +103,6 @@
     if (cfg && cfg.display) {
       out.display.time_24h = cfg.display.time_24h !== false;
       out.display.strike_passed_days = cfg.display.strike_passed_days === true;
-      out.display.night_mode = cfg.display.night_mode !== false;
-      out.display.night_start = validTime(cfg.display.night_start, "19:00");
-      out.display.night_end = validTime(cfg.display.night_end, "06:00");
     }
     return out;
   }
@@ -204,53 +193,7 @@
     }, 30000);
   }
 
-  // ------------------------------------------------------------ clock + theme
-
-  function parseMinutes(hhmm) {
-    var parts = String(hhmm || "").split(":");
-    var h = parseInt(parts[0], 10);
-    var m = parseInt(parts[1], 10);
-    if (isNaN(h) || isNaN(m)) return 0;
-    return h * 60 + m;
-  }
-
-  function isNightNow() {
-    var d = (state.config && state.config.display) || {};
-    if (d.night_mode === false) return false;
-    var start = parseMinutes(d.night_start || "19:00");
-    var end = parseMinutes(d.night_end || "06:00");
-    if (start === end) return false;
-    var now = new Date();
-    var mins = now.getHours() * 60 + now.getMinutes();
-    if (start < end) return mins >= start && mins < end;
-    return mins >= start || mins < end;
-  }
-
-  function syncTheme() {
-    var night = isNightNow();
-    if (night === state.isNight) return false;
-    state.isNight = night;
-    var root = document.documentElement;
-    if (night) root.classList.add("theme-dark");
-    else root.classList.remove("theme-dark");
-    var meta = document.querySelector('meta[name="theme-color"]');
-    if (meta) meta.setAttribute("content", night ? "#15171C" : "#ffffff");
-    return true;
-  }
-
-  function adjustEventColor(color) {
-    if (!state.isNight) return color || "#5BB8BD";
-    if (!color || color.charAt(0) !== "#" || color.length !== 7) return color || "#8FD3D6";
-    var r = parseInt(color.substr(1, 2), 16);
-    var g = parseInt(color.substr(3, 2), 16);
-    var b = parseInt(color.substr(5, 2), 16);
-    if (isNaN(r) || isNaN(g) || isNaN(b)) return color;
-    var lum = (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255;
-    if (lum >= 0.42) return color;
-    function lighten(c) { return Math.round(c + (255 - c) * 0.55); }
-    function hex(c) { var h = c.toString(16); return h.length < 2 ? "0" + h : h; }
-    return "#" + hex(lighten(r)) + hex(lighten(g)) + hex(lighten(b));
-  }
+  // ------------------------------------------------------------ clock
 
   function updateClock() {
     var el = $("clock");
@@ -269,9 +212,6 @@
         text = h12 + ":" + m + " " + suffix;
       }
       el.textContent = text;
-    }
-    if (syncTheme() && state.monthData) {
-      renderGrid(state.monthData);
     }
   }
 
@@ -511,22 +451,88 @@
     return out;
   }
 
-  function moeColor() { return state.isNight ? MOE_COLOR_DARK : MOE_COLOR; }
+  function monthMotionElements() {
+    var els = [];
+    var title = document.querySelector(".title-block");
+    var grid = $("grid");
+    var bottom = document.querySelector(".bottom-bar");
+    if (title) els.push(title);
+    if (grid) els.push(grid);
+    if (bottom) els.push(bottom);
+    return els;
+  }
+
+  function setMonthMotion(offsetPx, opacity) {
+    var els = monthMotionElements();
+    var t = "translate3d(0," + offsetPx.toFixed(2) + "px,0)";
+    for (var i = 0; i < els.length; i++) {
+      els[i].style.webkitTransform = t;
+      els[i].style.transform = t;
+      els[i].style.opacity = String(opacity);
+    }
+  }
+
+  function clearMonthMotion() {
+    var els = monthMotionElements();
+    for (var i = 0; i < els.length; i++) {
+      els[i].style.webkitTransform = "";
+      els[i].style.transform = "";
+      els[i].style.opacity = "";
+    }
+  }
+
+  function stopMonthAnimation() {
+    var body = document.body;
+    if (state.monthAnimTimer) {
+      clearTimeout(state.monthAnimTimer);
+      state.monthAnimTimer = null;
+    }
+    if (state.monthSnapTimer) {
+      clearTimeout(state.monthSnapTimer);
+      state.monthSnapTimer = null;
+    }
+    body.classList.remove("month-swipe-up");
+    body.classList.remove("month-swipe-down");
+    body.classList.remove("month-snap-back");
+    body.classList.remove("month-dragging");
+  }
 
   function animateMonth(direction) {
     if (!direction) return;
-    var cls = direction > 0 ? "month-swipe-up" : "month-swipe-down";
     var body = document.body;
-    body.classList.remove("month-swipe-up");
-    body.classList.remove("month-swipe-down");
+    stopMonthAnimation();
+    clearMonthMotion();
     // Force a reflow so the animation restarts even on rapid swipes.
     void body.offsetWidth;
-    body.classList.add(cls);
-    if (state.monthAnimTimer) clearTimeout(state.monthAnimTimer);
+    body.classList.add(direction > 0 ? "month-swipe-up" : "month-swipe-down");
     state.monthAnimTimer = setTimeout(function () {
-      body.classList.remove(cls);
+      body.classList.remove("month-swipe-up");
+      body.classList.remove("month-swipe-down");
       state.monthAnimTimer = null;
-    }, 380);
+    }, 360);
+  }
+
+  function applyMonthDrag(dy) {
+    var max = (window.innerHeight || 1280) * 0.16;
+    var moved = dy * 0.62;
+    if (moved > max) moved = max;
+    if (moved < -max) moved = -max;
+    var opacity = 1 - Math.min(Math.abs(moved) / (max * 4), 0.18);
+    setMonthMotion(moved, opacity);
+  }
+
+  function snapBackMonthDrag() {
+    var body = document.body;
+    body.classList.remove("month-dragging");
+    body.classList.add("month-snap-back");
+    void body.offsetWidth;
+    setMonthMotion(0, 1);
+    if (state.monthSnapTimer) clearTimeout(state.monthSnapTimer);
+    state.monthSnapTimer = setTimeout(function () {
+      body.classList.remove("month-snap-back");
+      state.monthSnapTimer = null;
+      clearMonthMotion();
+    }, 260);
   }
 
   function changeMonth(delta) {
@@ -637,7 +643,7 @@
         note.className = "day-note";
         if (events.length) {
           note.textContent = events[0].title + (events.length > 1 ? " +" + (events.length - 1) : "");
-          note.style.color = adjustEventColor(events[0].color || "#5BB8BD");
+          note.style.color = events[0].color || "#5BB8BD";
         }
         cell.appendChild(note);
 
@@ -649,6 +655,24 @@
         num.className = "day-num";
         num.textContent = pad2(day.day);
         stack.appendChild(num);
+        main.appendChild(stack);
+        cell.appendChild(main);
+
+        var hijriLine = document.createElement("div");
+        hijriLine.className = "hijri-line";
+        var hij = document.createElement("div");
+        hij.className = "hijri";
+        if (day.hijri) {
+          if (day.hijri.month_start) {
+            hij.textContent = day.hijri.month_name;
+            hij.className += " hijri-month";
+          } else {
+            hij.textContent = toArabicDigits(day.hijri.day);
+          }
+          hij.setAttribute("lang", "ar");
+          hij.setAttribute("dir", "ltr");
+        }
+        hijriLine.appendChild(hij);
 
         var dots = document.createElement("span");
         dots.className = "day-dots";
@@ -662,24 +686,8 @@
         if (hasNormalEvent) appendDot(dots, "dot-event");
         if (hasCriticalEvent) appendDot(dots, "dot-critical");
         if (moeEvents.length) appendDot(dots, "dot-moe");
-        stack.appendChild(dots);
-
-        main.appendChild(stack);
-        cell.appendChild(main);
-
-        var hij = document.createElement("div");
-        hij.className = "hijri";
-        if (day.hijri) {
-          if (day.hijri.month_start) {
-            hij.textContent = day.hijri.month_name;
-            hij.className += " hijri-month";
-          } else {
-            hij.textContent = toArabicDigits(day.hijri.day);
-          }
-          hij.setAttribute("lang", "ar");
-          hij.setAttribute("dir", "ltr");
-        }
-        cell.appendChild(hij);
+        hijriLine.appendChild(dots);
+        cell.appendChild(hijriLine);
         row.appendChild(cell);
       }
       grid.appendChild(row);
@@ -936,10 +944,10 @@
     } else {
       events.forEach(function (ev) {
         appendModalEvent(body, ev.title || "(untitled)", ev.time || "", ev.location || "",
-          adjustEventColor(ev.color || "#5BB8BD"));
+          ev.color || "#5BB8BD");
       });
       moeEvents.forEach(function (ev) {
-        appendModalEvent(body, ev.title || "(untitled)", ev.type || "Academic", "", moeColor());
+        appendModalEvent(body, ev.title || "(untitled)", ev.type || "Academic", "", MOE_COLOR);
       });
     }
 
@@ -1043,23 +1051,87 @@
       if (ev.key === "ArrowUp") changeMonth(-1);
     });
 
-    var swipeY = null;
+    var swipe = null;
+
     document.addEventListener("touchstart", function (ev) {
-      if (state.modal || !ev.touches || !ev.touches.length) { swipeY = null; return; }
-      swipeY = ev.touches[0].clientY;
-    }, false);
-    document.addEventListener("touchend", function (ev) {
-      if (state.modal || swipeY === null) { swipeY = null; return; }
-      var t = ev.changedTouches && ev.changedTouches[0];
-      if (!t) { swipeY = null; return; }
-      var dy = t.clientY - swipeY;
-      swipeY = null;
-      if (Math.abs(dy) >= 60) {
-        state.suppressClickUntil = Date.now() + 500;
-        if (dy < 0) changeMonth(1);
-        else changeMonth(-1);
+      if (state.modal || !ev.touches || !ev.touches.length) { swipe = null; return; }
+      if (closestClass(ev.target, "holiday-list") || closestClass(ev.target, "cal-footer")) {
+        swipe = null;
+        return;
       }
+      var t = ev.touches[0];
+      swipe = {
+        startX: t.clientX,
+        startY: t.clientY,
+        startTime: Date.now(),
+        dy: 0,
+        dragging: false
+      };
     }, false);
+
+    document.addEventListener("touchmove", function (ev) {
+      if (!swipe || state.modal || !ev.touches || !ev.touches.length) return;
+      var t = ev.touches[0];
+      var dx = t.clientX - swipe.startX;
+      var dy = t.clientY - swipe.startY;
+      if (!swipe.dragging) {
+        if (Math.abs(dy) < 8) return;
+        if (Math.abs(dx) > Math.abs(dy)) { swipe = null; return; }
+        swipe.dragging = true;
+        stopMonthAnimation();
+        clearMonthMotion();
+        document.body.classList.add("month-dragging");
+        state.suppressClickUntil = Date.now() + 600;
+      }
+      swipe.dy = dy;
+      applyMonthDrag(dy);
+      if (ev.cancelable) ev.preventDefault();
+    }, { passive: false });
+
+    function finishSwipe(ev, cancelled) {
+      if (!swipe) return;
+      var s = swipe;
+      swipe = null;
+      if (s.dragging) {
+        document.body.classList.remove("month-dragging");
+        state.suppressClickUntil = Date.now() + 600;
+        if (cancelled) {
+          snapBackMonthDrag();
+          return;
+        }
+        var t = ev.changedTouches && ev.changedTouches[0];
+        var dy = s.dy;
+        if (t) {
+          var endDy = t.clientY - s.startY;
+          if (Math.abs(endDy) > Math.abs(dy)) dy = endDy;
+        }
+        var elapsed = Math.max(1, Date.now() - s.startTime);
+        var velocity = Math.abs(dy) / elapsed;
+        if (Math.abs(dy) >= 48 || (Math.abs(dy) >= 24 && velocity > 0.45)) {
+          clearMonthMotion();
+          stopMonthAnimation();
+          changeMonth(dy < 0 ? 1 : -1);
+        } else {
+          snapBackMonthDrag();
+        }
+        return;
+      }
+      if (cancelled) return;
+      var t2 = ev.changedTouches && ev.changedTouches[0];
+      if (!t2) return;
+      var dy2 = t2.clientY - s.startY;
+      if (Math.abs(dy2) >= 56) {
+        var elapsed2 = Math.max(1, Date.now() - s.startTime);
+        if (Math.abs(dy2) >= 56 || (Math.abs(dy2) >= 30 && Math.abs(dy2) / elapsed2 > 0.45)) {
+          state.suppressClickUntil = Date.now() + 500;
+          clearMonthMotion();
+          changeMonth(dy2 < 0 ? 1 : -1);
+        }
+      }
+    }
+
+    document.addEventListener("touchend", function (ev) { finishSwipe(ev, false); }, false);
+    document.addEventListener("touchcancel", function (ev) { finishSwipe(ev, true); }, false);
 
     window.addEventListener("online", function () { checkHealth(); });
     window.addEventListener("offline", function () { setBanner("No internet connection"); });

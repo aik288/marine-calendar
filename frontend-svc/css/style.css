@@ -170,34 +170,52 @@ button { font-family: inherit; }
 .weekday.weekend .dv,
 .weekday.weekend .en { color: #E8503A; }
 
-/* ------------------------------------------------------------ month switch animation */
+/* ------------------------------------------------------------ month switch animation (touch-drag + slide) */
 @-webkit-keyframes monthSwipeUp {
-  from { opacity: 0; -webkit-transform: translate3d(0, 6vh, 0); transform: translate3d(0, 6vh, 0); }
+  from { opacity: 0; -webkit-transform: translate3d(0, 10vh, 0); transform: translate3d(0, 10vh, 0); }
   to { opacity: 1; -webkit-transform: translate3d(0, 0, 0); transform: translate3d(0, 0, 0); }
 }
 @keyframes monthSwipeUp {
-  from { opacity: 0; -webkit-transform: translate3d(0, 6vh, 0); transform: translate3d(0, 6vh, 0); }
+  from { opacity: 0; -webkit-transform: translate3d(0, 10vh, 0); transform: translate3d(0, 10vh, 0); }
   to { opacity: 1; -webkit-transform: translate3d(0, 0, 0); transform: translate3d(0, 0, 0); }
 }
 @-webkit-keyframes monthSwipeDown {
-  from { opacity: 0; -webkit-transform: translate3d(0, -6vh, 0); transform: translate3d(0, -6vh, 0); }
+  from { opacity: 0; -webkit-transform: translate3d(0, -10vh, 0); transform: translate3d(0, -10vh, 0); }
   to { opacity: 1; -webkit-transform: translate3d(0, 0, 0); transform: translate3d(0, 0, 0); }
 }
 @keyframes monthSwipeDown {
-  from { opacity: 0; -webkit-transform: translate3d(0, -6vh, 0); transform: translate3d(0, -6vh, 0); }
+  from { opacity: 0; -webkit-transform: translate3d(0, -10vh, 0); transform: translate3d(0, -10vh, 0); }
   to { opacity: 1; -webkit-transform: translate3d(0, 0, 0); transform: translate3d(0, 0, 0); }
 }
 body.month-swipe-up .title-block,
 body.month-swipe-up #grid,
 body.month-swipe-up .bottom-bar {
-  -webkit-animation: monthSwipeUp 0.32s cubic-bezier(0.22, 0.8, 0.32, 1) both;
-  animation: monthSwipeUp 0.32s cubic-bezier(0.22, 0.8, 0.32, 1) both;
+  -webkit-animation: monthSwipeUp 0.3s cubic-bezier(0.22, 0.8, 0.32, 1) both;
+  animation: monthSwipeUp 0.3s cubic-bezier(0.22, 0.8, 0.32, 1) both;
 }
 body.month-swipe-down .title-block,
 body.month-swipe-down #grid,
 body.month-swipe-down .bottom-bar {
-  -webkit-animation: monthSwipeDown 0.32s cubic-bezier(0.22, 0.8, 0.32, 1) both;
-  animation: monthSwipeDown 0.32s cubic-bezier(0.22, 0.8, 0.32, 1) both;
+  -webkit-animation: monthSwipeDown 0.3s cubic-bezier(0.22, 0.8, 0.32, 1) both;
+  animation: monthSwipeDown 0.3s cubic-bezier(0.22, 0.8, 0.32, 1) both;
+}
+/* finger-following drag (inline transform set from JS) */
+body.month-dragging .title-block,
+body.month-dragging #grid,
+body.month-dragging .bottom-bar {
+  -webkit-animation: none;
+  animation: none;
+  -webkit-transition: none;
+  transition: none;
+}
+/* spring back into place when the swipe did not pass the threshold */
+body.month-snap-back .title-block,
+body.month-snap-back #grid,
+body.month-snap-back .bottom-bar {
+  -webkit-animation: none;
+  animation: none;
+  -webkit-transition: -webkit-transform 0.24s cubic-bezier(0.22, 0.8, 0.32, 1), opacity 0.2s ease;
+  transition: transform 0.24s cubic-bezier(0.22, 0.8, 0.32, 1), opacity 0.2s ease;
 }
 
 /* ------------------------------------------------------------ date grid */
@@ -252,22 +270,32 @@ body.month-swipe-down .bottom-bar {
   color: #3A3A42;
   padding: 0.1vh 0.4vw;
 }
+.hijri-line {
+  display: -webkit-flex;
+  display: flex;
+  -webkit-align-items: center;
+  align-items: center;
+  margin-top: 0.6vh;
+  min-width: 0;
+}
 .day-dots {
   display: block;
-  height: 1vh;
-  padding-top: 0.36vh;
+  -webkit-flex: none;
+  flex: none;
+  height: auto;
+  padding-top: 0;
+  margin-left: 0.5vw;
   line-height: 0;
-  text-align: center;
   white-space: nowrap;
 }
 .cal-dot {
   display: inline-block;
   width: 0.6vh;
   height: 0.6vh;
-  margin: 0 0.12vw;
+  margin: 0 0.1vw;
   border: 0;
   border-radius: 50%;
-  vertical-align: top;
+  vertical-align: middle;
 }
 .dot-holiday { background: #E8503A; }
 .dot-event { background: #5BB8BD; }
@@ -275,9 +303,13 @@ body.month-swipe-down .bottom-bar {
 .dot-moe { background: #98D07C; }
 .day-cell.passed .day-note,
 .day-cell.passed .day-main,
-.day-cell.passed .hijri { opacity: 0.45; }
+.day-cell.passed .hijri,
+.day-cell.passed .day-dots { opacity: 0.45; }
 .hijri {
-  margin-top: 0.05vh;
+  -webkit-flex: 0 1 auto;
+  flex: 0 1 auto;
+  min-width: 0;
+  margin-top: 0;
   font-family: "Noto Naskh Arabic", "Noto Sans Arabic", serif;
   font-size: 1.88vh;
   line-height: 1.22;
@@ -383,7 +415,7 @@ body.month-swipe-down .bottom-bar {
 .cal-footer {
   -webkit-flex: none;
   flex: none;
-  width: 14vw;
+  width: 18vw;
   display: -webkit-flex;
   display: flex;
   -webkit-align-items: center;
@@ -572,60 +604,3 @@ body.month-swipe-down .bottom-bar {
   font-size: 1.4vh;
   color: #E8503A;
 }
-
-/* ------------------------------------------------------------ dark mode (night) */
-html.theme-dark,
-html.theme-dark body {
-  background: #15171C;
-  color: #E9E9EF;
-}
-html.theme-dark .month-en,
-html.theme-dark .month-dv { color: #F26A55; }
-html.theme-dark .clock { color: #EDEDF2; }
-html.theme-dark .hijri-range { color: #8F939D; }
-html.theme-dark .weekdays { border-bottom-color: #2B2E36; }
-html.theme-dark .weekday .dv,
-html.theme-dark .weekday .en { color: #E4E4EA; }
-html.theme-dark .weekday.weekend .dv,
-html.theme-dark .weekday.weekend .en { color: #F26A55; }
-html.theme-dark .day-cell { border-bottom-color: #262A31; }
-html.theme-dark .day-num { color: #E9E9EF; }
-html.theme-dark .hijri { color: #8F939D; }
-html.theme-dark .weekend .day-num,
-html.theme-dark .weekend .hijri { color: #F26A55; }
-html.theme-dark .has-event .day-num { border-color: #DCDCE4; }
-html.theme-dark .today .day-num::before { border-color: #F26A55; }
-html.theme-dark .strike .day-num:after { background: #6E727C; }
-html.theme-dark .prayer-btn {
-  background: #2A1C19;
-  border-color: #5B3029;
-  color: #F26A55;
-  box-shadow: 0 0.5vh 1.4vh rgba(0, 0, 0, 0.35);
-}
-html.theme-dark .prayer-btn:active { background: #3A241F; }
-html.theme-dark .modal-backdrop { background: rgba(0, 0, 0, 0.62); }
-html.theme-dark .modal-card {
-  background: #1C1F25;
-  box-shadow: 0 2vh 5vh rgba(0, 0, 0, 0.55);
-}
-html.theme-dark .modal-head { border-bottom-color: #2B2E36; }
-html.theme-dark .modal-date { color: #F0F0F4; }
-html.theme-dark .modal-hijri { color: #8F939D; }
-html.theme-dark .modal-empty { color: #8F939D; }
-html.theme-dark .modal-holiday {
-  background: rgba(232, 80, 58, 0.18);
-  color: #FF7D69;
-}
-html.theme-dark .event-item { border-bottom-color: #2A2D34; }
-html.theme-dark .event-time { color: #A2A6B0; }
-html.theme-dark .event-title { color: #EDEDF2; }
-html.theme-dark .event-loc { color: #8B8F99; }
-html.theme-dark .prayer-row { border-bottom-color: #2A2D34; }
-html.theme-dark .prayer-name { color: #EDEDF2; }
-html.theme-dark .prayer-time { color: #F26A55; }
-html.theme-dark .hijri-month { color: #E2E2EA; }
-html.theme-dark .dot-holiday { background: #F26A55; }
-html.theme-dark .dot-critical { background: #A8ACB6; }
-html.theme-dark .dot-moe { background: #ADE39A; }
-html.theme-dark .holiday-entry { color: #DCDCE4; }
-html.theme-dark .holiday-empty { color: #8F939D; }

@@ -3,15 +3,15 @@
 A bilingual (Dhivehi / English) wall-calendar display for a **Huawei MediaPad T3 10 (AGS-W09)** tablet in portrait kiosk mode, backed by a small Docker stack you deploy with **Portainer**.
 
 - Recreates the printed "Marine Calendar" layout: coral month title + Thaana name (Faruma font) with the Gregorian year after it, live current-time clock + Hijri range in the header, Sunday-start grid, coral weekends, Hijri sub-dates (new Hijri month names darker/bolder), hand-drawn-style event boxes, a coral circle behind today's number, faded (45%) past days with a thin optional strike, and a hand-drawn-free CSS-only look (**no images**).
-- **Dots on dates** (centred in a row under the date, up to four per day): coral `#E8503A` = public holiday, apple-green `#98D07C` = MOE academic-calendar event, teal `#5BB8BD` = event, grey `#9A9AA0` = critical event (all rendered as round dots). Below the grid, a month agenda lists only public holidays, critical calendar events (grey dot) and MOE academic events (green dot), sorted by date, with matching dots and consecutive/duplicate same-name events merged into a date range (e.g. `09–15 Mar Ramadan Holiday`). Standard/teal calendar events are not listed in the bottom agenda (they still appear in the grid and day popup).
+- **Dots on dates** (in a small row beside the Hijri date, up to four per day, so they never collide with today's circle): coral `#E8503A` = public holiday, apple-green `#98D07C` = MOE academic-calendar event, teal `#5BB8BD` = event, grey `#9A9AA0` = critical event (all rendered as round dots). Below the grid, a month agenda lists only public holidays, critical calendar events (grey dot) and MOE academic events (green dot), sorted by date, with matching dots and consecutive/duplicate same-name events merged into a date range (e.g. `09–15 Mar Ramadan Holiday`). Standard/teal calendar events are not listed in the bottom agenda (they still appear in the grid and day popup).
 - Shows events from your **Google Calendar** (plus any ICS subscription calendars).
 - Shows **Maldives public holidays** from Google's "Holidays in Maldives" calendar.
 - Shows **MOE academic calendar** events (term holidays, exam days and key academic dates from `moe.gov.mv/en/academic-calendar`).
 - **Prayer Times** sub-menu, scraped live from `fuvahmulah.gov.mv` (the source with correct local offsets).
-- **Automatic day/night theme**: light background during the day, dark mode at night, switched by the tablet's local clock (default 19:00–06:00; configurable in the admin UI).
+- **Light-only theme** for now (automatic night/dark mode has been removed).
 - Shows an on-screen notice when the server is unreachable or there is no internet.
 - Two host ports: **3862** for the tablet display (read-only) and **2648** for the admin UI / Google OAuth.
-- Touch controls: **swipe up/down** = next/previous month, **tap a day** = events popup with Back button, **Prayer Times** button = today's times.
+- Touch controls (touchscreen-optimised): **drag/swipe up or down** to follow your finger and switch months (springs back if the drag is short; a directional slide plays on release), **tap a day** = events popup with Back button, **Prayer Times** circular icon button = today's times.
 - Tablet side is a single static HTML/CSS/JS page (no frameworks, no external requests, self-hosted fonts) and a **Fully Kiosk Browser** setup for motion-detection screen-off.
 
 ## Architecture
@@ -108,9 +108,9 @@ Admin PC ──► admin-svc:2648 (direct)
 - **Public Holidays** — URL and preview. Default (verified): `en.mv#holiday@group.v.calendar.google.com`
   (`https://calendar.google.com/calendar/ical/en.mv%23holiday@group.v.calendar.google.com/public/basic.ics`).
 - **MOE Academic Calendar** — preview the parsed MOE academic events (term holidays, exam days and key academic dates; public holidays and whole-term "School Days" spans are excluded because public holidays come from Google's holiday calendar and term spans would mark every school day).
-- **Display** — 24h clock, strike passed days, automatic night mode (on/off + night start / day start times in tablet local time).
+- **Display** — 24h clock, strike passed days.
 
-Changes are written to `/data/config.json`; the tablet picks up new monthly data on the next fetch (reload page or swipe). Module toggles and display/theme settings apply on the next page load (theme switches automatically at the configured times every night/day while the page stays open).
+Changes are written to `/data/config.json`; the tablet picks up new monthly data on the next fetch (reload page or swipe). Module toggles and display settings apply on the next page load.
 
 ## Tablet setup (Huawei MediaPad T3 10, AGS-W09)
 
@@ -160,7 +160,7 @@ Serve `frontend-svc/` with any static server and proxy `/api/*`, `/health`, `/ad
 ## API reference
 
 - `GET /health` — gateway liveness (`ok`).
-- `GET /api/config` — public: `{modules, display}` where `display` = `{time_24h, strike_passed_days, night_mode, night_start, night_end}`.
+- `GET /api/config` — public: `{modules, display}` where `display` = `{time_24h, strike_passed_days}`.
 - `GET /api/calendar/month?year=YYYY&month=M` —
   `{year, month, today, warnings[], days: [{date, day, weekday(0=Sun), hijri:{day,month,year,month_name,month_start}, events:[{title,time,all_day,color,location,critical}]}]}`
   Events are pre-expanded per day (multi-day and recurring handled). `warnings` may include `google_not_connected`, `google_auth_error`, `google_calendar_error:<id>`, `subscription_error:<name>`. Month responses are served from `calendar-svc`'s in-memory cache (warmed for the current month and neighbours by a background poller every `CALENDAR_REFRESH_SECONDS`; a cache miss computes on demand and is then cached). The tablet also renders any cached month from `localStorage` immediately and refreshes it in the background.
