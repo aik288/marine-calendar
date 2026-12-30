@@ -3,9 +3,10 @@
 A bilingual (Dhivehi / English) wall-calendar display for a **Huawei MediaPad T3 10 (AGS-W09)** tablet in portrait kiosk mode, backed by a small Docker stack you deploy with **Portainer**.
 
 - Recreates the printed "Marine Calendar" layout: coral month title + Thaana name (Faruma font) with the Gregorian year after it, live current-time clock + Hijri range in the header, Sunday-start grid, coral weekends, Hijri sub-dates (new Hijri month names darker/bolder), hand-drawn-style event boxes, a coral circle behind today's number, faded (45%) past days with a thin optional strike, and a hand-drawn-free CSS-only look (**no images**).
-- **Dots on dates** (centred in a row under the date, up to three per day): coral = public holiday, teal `#5BB8BD` = event, grey `#9A9AA0` = critical event. Public holidays also show their name in the day popup and are listed below the grid (consecutive same-name holidays grouped into a date range, e.g. `09–15 Mar Ramadan Holiday`).
+- **Dots on dates** (centred in a row under the date, up to four per day): coral `#E8503A` = public holiday, apple-green `#98D07C` = MOE academic-calendar event, teal `#5BB8BD` = event, grey `#9A9AA0` = critical event (all rendered as round dots). Below the grid, a month agenda lists public holidays, MOE academic events and calendar events (normal + critical) sorted by date, with matching dots and consecutive same-name days grouped into a date range (e.g. `09–15 Mar Ramadan Holiday`).
 - Shows events from your **Google Calendar** (plus any ICS subscription calendars).
 - Shows **Maldives public holidays** from Google's "Holidays in Maldives" calendar.
+- Shows **MOE academic calendar** events (term holidays, exam days and key academic dates from `moe.gov.mv/en/academic-calendar`).
 - **Prayer Times** sub-menu, scraped live from `fuvahmulah.gov.mv` (the source with correct local offsets).
 - **Automatic day/night theme**: light background during the day, dark mode at night, switched by the tablet's local clock (default 19:00–06:00; configurable in the admin UI).
 - Shows an on-screen notice when the server is unreachable or there is no internet.
@@ -24,6 +25,7 @@ Each concern runs in its **own container** so it can be updated, restarted or re
 | `calendar-svc` | `calendar-svc/` | Month grid data (Hijri dates via `hijridate`), Google Calendar events (OAuth refresh token), ICS subscription calendars. Caches months in memory and refreshes the current month + neighbours in the background every `CALENDAR_REFRESH_SECONDS` (default 300s), so the tablet gets instant responses. |
 | `prayer-svc` | `prayer-svc/` | Scrapes today's prayer times from fuvahmulah.gov.mv, caches once per day, serves stale cache on failure. |
 | `holidays-svc` | `holidays-svc/` | Parses the Maldives public holidays ICS and caches it. |
+| `moe-svc` | `moe-svc/` | Scrapes/parses the MOE academic calendar (`moe.gov.mv/en/academic-calendar`) into dated events and caches it. |
 | `admin-svc` | `admin-svc/` | Admin web UI (`/admin/`), config API and OAuth callback, published directly on host port **2648**. Owns `/data/config.json` and Google credentials/token files. |
 
 All Python services share the named volume `calendar-data` mounted at `/data`:
@@ -34,6 +36,7 @@ All Python services share the named volume `calendar-data` mounted at `/data`:
 /data/google_token.json        # OAuth tokens (mode 600)
 /data/prayer_cache.json        # last good prayer scrape
 /data/holidays_cache.json      # last good holidays parse
+/data/moe_cache.json           # last good MOE academic-calendar parse
 ```
 
 ### Request routing
@@ -45,6 +48,7 @@ Tablet ──► gateway:3862
              ├─ /api/calendar/*         → calendar-svc:8000
              ├─ /api/prayer/*           → prayer-svc:8000
              ├─ /api/holidays           → holidays-svc:8000
+             ├─ /api/moe                → moe-svc:8000
              └─ /api/config             → admin-svc:8000
 
 Admin PC ──► admin-svc:2648 (direct)
@@ -55,7 +59,7 @@ Admin PC ──► admin-svc:2648 (direct)
              └─ /health                 → "ok"
 ```
 
-`admin-svc` talks to the other services over the compose network (`http://calendar-svc:8000`, `http://prayer-svc:8000`, `http://holidays-svc:8000`) for admin previews/calendar list. Gateway resolves upstream names through Docker DNS every 10s, so recreating one service container does not require restarting the gateway.
+`admin-svc` talks to the other services over the compose network (`http://calendar-svc:8000`, `http://prayer-svc:8000`, `http://holidays-svc:8000`, `http://moe-svc:8000`) for admin previews/calendar list. Gateway resolves upstream names through Docker DNS every 10s, so recreating one service container does not require restarting the gateway.
 
 ## Deploy with Portainer
 
@@ -97,12 +101,13 @@ Admin PC ──► admin-svc:2648 (direct)
 
 ## Admin UI (`http://<server-lan-ip>:2648/admin/`)
 
-- **Modules** — toggle Google Calendar, Prayer Times, Public Holidays.
+- **Modules** — toggle Google Calendar, Prayer Times, Public Holidays, MOE Academic Calendar.
 - **Google Calendar** — credentials, OAuth connect, calendar selection. Each selected calendar can be set to **Event** (teal dot) or **Critical** (grey dot).
 - **Subscription Calendars (ICS)** — add/remove public iCal URLs (they are fetched and expanded server-side, including recurring events). Each subscription is also marked **Event** (teal dot) or **Critical** (grey dot).
 - **Prayer Times** — preview/refresh the scraped times.
 - **Public Holidays** — URL and preview. Default (verified): `en.mv#holiday@group.v.calendar.google.com`
   (`https://calendar.google.com/calendar/ical/en.mv%23holiday@group.v.calendar.google.com/public/basic.ics`).
+- **MOE Academic Calendar** — preview the parsed MOE academic events (term holidays, exam days and key academic dates; public holidays and whole-term "School Days" spans are excluded because public holidays come from Google's holiday calendar and term spans would mark every school day).
 - **Display** — 24h clock, strike passed days, automatic night mode (on/off + night start / day start times in tablet local time).
 
 Changes are written to `/data/config.json`; the tablet picks up new monthly data on the next fetch (reload page or swipe). Module toggles and display/theme settings apply on the next page load (theme switches automatically at the configured times every night/day while the page stays open).
@@ -142,10 +147,11 @@ pip install -r calendar-svc/requirements.txt -r prayer-svc/requirements.txt \
             -r holidays-svc/requirements.txt -r admin-svc/requirements.txt
 DATA_DIR=./local-data uvicorn --app-dir prayer-svc app:app --port 8001
 DATA_DIR=./local-data uvicorn --app-dir holidays-svc app:app --port 8002
+DATA_DIR=./local-data uvicorn --app-dir moe-svc app:app --port 8005
 DATA_DIR=./local-data uvicorn --app-dir calendar-svc app:app --port 8003
 DATA_DIR=./local-data ADMIN_PASSWORD=dev PUBLIC_BASE_URL=http://localhost:8004 \
   PRAYER_SVC_URL=http://127.0.0.1:8001 HOLIDAYS_SVC_URL=http://127.0.0.1:8002 \
-  CALENDAR_SVC_URL=http://127.0.0.1:8003 \
+  MOE_SVC_URL=http://127.0.0.1:8005 CALENDAR_SVC_URL=http://127.0.0.1:8003 \
   uvicorn --app-dir admin-svc app:app --port 8004
 ```
 
@@ -160,12 +166,14 @@ Serve `frontend-svc/` with any static server and proxy `/api/*`, `/health`, `/ad
   Events are pre-expanded per day (multi-day and recurring handled). `warnings` may include `google_not_connected`, `google_auth_error`, `google_calendar_error:<id>`, `subscription_error:<name>`. Month responses are served from `calendar-svc`'s in-memory cache (warmed for the current month and neighbours by a background poller every `CALENDAR_REFRESH_SECONDS`; a cache miss computes on demand and is then cached). The tablet also renders any cached month from `localStorage` immediately and refreshes it in the background.
 - `GET /api/prayer/today[?refresh=1]` — `{source_date, gregorian, hijri, times:[{key,name,time}], stale, fetched_at}`.
 - `GET /api/holidays?year=YYYY[&refresh=1]` — `{year, holidays:{YYYY-MM-DD: name}, stale, fetched_at}`.
+- `GET /api/moe?year=YYYY[&refresh=1]` — `{year, events:[{start, end, title, title_dv, type}], source_url, stale, fetched_at}` (events overlapping the year; `type` is `Term Holidays`, `Exam Days` or `Other`; cached 24h in `/data/moe_cache.json` with stale fallback).
 - Admin endpoints (cookie auth via `POST /api/admin/login`): see `admin-svc/app.py` header. OAuth: `GET /api/admin/oauth/start` → Google → `GET /api/admin/oauth/callback`.
 
 ## Notes & limitations
 
 - **Hijri dates** are computed server-side with Umm al-Qura (`hijridate`); local moon-sighting calendars may differ by a day.
 - **Prayer times** are scraped from the server-rendered HTML of fuvahmulah.gov.mv (today's times only). If the site changes its markup, update `prayer-svc/app.py` and rebuild only that container.
+- **MOE academic calendar** is parsed from the `var processed = JSON.parse('...')` array embedded in `moe.gov.mv/en/academic-calendar`; public-holiday and whole-term School Days entries are excluded. If MOE changes its page structure, update `moe-svc/app.py` and rebuild only that container (the last good parse is served from cache meanwhile).
 - **LAN HTTP only** by default; admin is protected by `ADMIN_PASSWORD`. Do not expose ports 3862/2648 to the internet without adding HTTPS (e.g. a TLS reverse proxy / Caddy).
 - **No images** on the tablet UI (per design constraints); the only SVG is the small moon icon in the Prayer Times button, and all day-state marks (holiday dot, today circle, event box, strike) are CSS. Dhivehi text uses the bundled Faruma font (`frontend-svc/fonts/faruma.ttf`).
 - Progress notes are kept in [`progress.log`](progress.log).

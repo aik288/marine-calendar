@@ -235,12 +235,14 @@ button { font-family: inherit; }
   width: 0.6vh;
   height: 0.6vh;
   margin: 0 0.12vw;
+  border: 0;
   border-radius: 50%;
   vertical-align: top;
 }
 .dot-holiday { background: #E8503A; }
 .dot-event { background: #5BB8BD; }
 .dot-critical { background: #9A9AA0; }
+.dot-moe { background: #98D07C; }
 .day-cell.passed .day-note,
 .day-cell.passed .day-main,
 .day-cell.passed .hijri { opacity: 0.45; }
@@ -323,8 +325,8 @@ button { font-family: inherit; }
   width: 0.72vh;
   height: 0.72vh;
   margin-right: 0.6vw;
+  border: 0;
   border-radius: 50%;
-  background: #E8503A;
   vertical-align: middle;
 }
 .holiday-entry b {
@@ -574,6 +576,6 @@ html.theme-dark .prayer-time { color: #F26A55; }
 html.theme-dark .hijri-month { color: #E2E2EA; }
 html.theme-dark .dot-holiday { background: #F26A55; }
 html.theme-dark .dot-critical { background: #A8ACB6; }
+html.theme-dark .dot-moe { background: #ADE39A; }
 html.theme-dark .holiday-entry { color: #DCDCE4; }
-html.theme-dark .holiday-entry .hdot { background: #F26A55; }
 html.theme-dark .holiday-empty { color: #8F939D; }

@@ -107,6 +107,7 @@
     $("mod-calendar").checked = !!(cfg.modules && cfg.modules.google_calendar);
     $("mod-prayer").checked = !!(cfg.modules && cfg.modules.prayer_times);
     $("mod-holidays").checked = !!(cfg.modules && cfg.modules.holidays);
+    $("mod-moe").checked = !(cfg.modules && cfg.modules.moe_calendar === false);
     $("disp-24h").checked = !!(cfg.display && cfg.display.time_24h);
     $("disp-strike").checked = !!(cfg.display && cfg.display.strike_passed_days);
     $("disp-night").checked = !(cfg.display && cfg.display.night_mode === false);
@@ -302,6 +303,40 @@
     }
   }
 
+  function renderMoe(data) {
+    var box = $("moe-preview");
+    box.innerHTML = "";
+    var events = (data && data.events) || [];
+    if (!events.length) {
+      var p = document.createElement("p");
+      p.className = "muted";
+      p.textContent = "No academic events found for this year.";
+      box.appendChild(p);
+      return;
+    }
+    var head = document.createElement("div");
+    head.className = "head";
+    head.textContent = events.length + " academic events";
+    box.appendChild(head);
+    events.slice(0, 40).forEach(function (ev) {
+      var row = document.createElement("div");
+      row.className = "row";
+      var date = document.createElement("span");
+      date.textContent = ev.start === ev.end ? ev.start : ev.start + " \u2013 " + ev.end;
+      var name = document.createElement("b");
+      name.textContent = ev.title + (ev.type ? " (" + ev.type + ")" : "");
+      row.appendChild(date);
+      row.appendChild(name);
+      box.appendChild(row);
+    });
+    if (data.stale) {
+      var st = document.createElement("div");
+      st.className = "stale";
+      st.textContent = "Showing cached data (live refresh failed).";
+      box.appendChild(st);
+    }
+  }
+
   // ---------------------------------------------------------------- load
 
   function loadAll() {
@@ -312,6 +347,7 @@
       renderConfigFields();
       refreshPrayer(false);
       refreshHolidays(false);
+      refreshMoe(false);
     }).catch(function (err) { toast(err.message, true); });
   }
 
@@ -340,6 +376,19 @@
       });
   }
 
+  function refreshMoe(force) {
+    var year = new Date().getFullYear();
+    api("/api/admin/moe/preview?year=" + year + "&refresh=" + (force ? "1" : "0"))
+      .then(renderMoe)
+      .catch(function (err) {
+        $("moe-preview").innerHTML = "";
+        var p = document.createElement("p");
+        p.className = "muted";
+        p.textContent = "Academic calendar service unavailable: " + err.message;
+        $("moe-preview").appendChild(p);
+      });
+  }
+
   // ---------------------------------------------------------------- actions
 
   $("save-modules").addEventListener("click", function () {
@@ -349,7 +398,8 @@
         modules: {
           google_calendar: $("mod-calendar").checked,
           prayer_times: $("mod-prayer").checked,
-          holidays: $("mod-holidays").checked
+          holidays: $("mod-holidays").checked,
+          moe_calendar: $("mod-moe").checked
         }
       }
     }).then(function (res) {
@@ -439,6 +489,11 @@
   $("refresh-holidays").addEventListener("click", function () {
     $("holidays-preview").innerHTML = "<p class=\"muted\">Loading\u2026</p>";
     refreshHolidays(true);
+  });
+
+  $("refresh-moe").addEventListener("click", function () {
+    $("moe-preview").innerHTML = "<p class=\"muted\">Loading\u2026</p>";
+    refreshMoe(true);
   });
 
   $("save-display").addEventListener("click", function () {

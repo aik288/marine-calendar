@@ -17,6 +17,7 @@ Exposes:
   DELETE /api/admin/subscriptions/{id}
   GET  /api/admin/prayer/preview
   GET  /api/admin/holidays/preview
+  GET  /api/admin/moe/preview
   GET  /admin/                            (static admin UI)
 """
 
@@ -45,6 +46,7 @@ PUBLIC_BASE_URL = os.environ.get("PUBLIC_BASE_URL", "http://localhost:2648").rst
 CALENDAR_SVC_URL = os.environ.get("CALENDAR_SVC_URL", "http://calendar-svc:8000").rstrip("/")
 PRAYER_SVC_URL = os.environ.get("PRAYER_SVC_URL", "http://prayer-svc:8000").rstrip("/")
 HOLIDAYS_SVC_URL = os.environ.get("HOLIDAYS_SVC_URL", "http://holidays-svc:8000").rstrip("/")
+MOE_SVC_URL = os.environ.get("MOE_SVC_URL", "http://moe-svc:8000").rstrip("/")
 
 GOOGLE_SCOPES = "https://www.googleapis.com/auth/calendar.readonly"
 REDIRECT_URI = PUBLIC_BASE_URL + "/api/admin/oauth/callback"
@@ -53,7 +55,12 @@ COOKIE_MAX_AGE = 7 * 24 * 3600
 STATIC_DIR = Path(__file__).resolve().parent / "static"
 
 DEFAULT_CONFIG = {
-    "modules": {"google_calendar": True, "prayer_times": True, "holidays": True},
+    "modules": {
+        "google_calendar": True,
+        "prayer_times": True,
+        "holidays": True,
+        "moe_calendar": True,
+    },
     "google": {
         "calendar_ids": ["primary"],
         "critical_calendar_ids": [],
@@ -257,7 +264,7 @@ def _valid_time(value, default=None) -> str | None:
 
 def _apply_config_patch(patch: dict, cfg: dict) -> dict:
     if "modules" in patch and isinstance(patch["modules"], dict):
-        for key in ("google_calendar", "prayer_times", "holidays"):
+        for key in ("google_calendar", "prayer_times", "holidays", "moe_calendar"):
             if key in patch["modules"]:
                 cfg["modules"][key] = bool(patch["modules"][key])
 
@@ -439,6 +446,14 @@ async def holidays_preview(year: int = None, refresh: int = 0):
     if year is not None:
         params["year"] = year
     return await _proxy_get(HOLIDAYS_SVC_URL, "/api/holidays", params=params)
+
+
+@app.get("/api/admin/moe/preview", dependencies=[Depends(_require_auth)])
+async def moe_preview(year: int = None, refresh: int = 0):
+    params = {"refresh": refresh}
+    if year is not None:
+        params["year"] = year
+    return await _proxy_get(MOE_SVC_URL, "/api/moe", params=params)
 
 
 app.mount("/admin", StaticFiles(directory=str(STATIC_DIR), html=True), name="admin")

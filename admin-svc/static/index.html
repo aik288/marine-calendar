@@ -31,6 +31,7 @@
       <label class="toggle"><input type="checkbox" id="mod-calendar"><span><b>Google Calendar</b><small>Show events from selected Google calendars and ICS subscriptions.</small></span></label>
       <label class="toggle"><input type="checkbox" id="mod-prayer"><span><b>Prayer Times</b><small>Adds the Prayer Times button on the tablet.</small></span></label>
       <label class="toggle"><input type="checkbox" id="mod-holidays"><span><b>Public Holidays</b><small>Show Maldives holiday names in the calendar.</small></span></label>
+      <label class="toggle"><input type="checkbox" id="mod-moe"><span><b>MOE Academic Calendar</b><small>Show Ministry of Education academic events (term holidays, exams and key dates) with an apple-green dot.</small></span></label>
       <div class="actions"><button class="btn primary" id="save-modules">Save modules</button></div>
     </section>
 
@@ -91,6 +92,15 @@
         <button class="btn" id="refresh-holidays">Preview holidays</button>
       </div>
       <div id="holidays-preview" class="preview"><p class="muted">Press &ldquo;Preview holidays&rdquo;.</p></div>
+    </section>
+
+    <section class="card">
+      <h2>MOE Academic Calendar</h2>
+      <p class="muted">Scraped from moe.gov.mv/en/academic-calendar in its own container (moe-svc): term holidays, exam days and key academic dates. Shown on the tablet with an apple-green dot and listed below the grid.</p>
+      <div class="actions">
+        <button class="btn" id="refresh-moe">Preview academic calendar</button>
+      </div>
+      <div id="moe-preview" class="preview"><p class="muted">Press &ldquo;Preview academic calendar&rdquo;.</p></div>
     </section>
 
     <section class="card">

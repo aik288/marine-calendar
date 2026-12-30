@@ -31,10 +31,12 @@
     "رجب", "شعبان", "رمضان", "شوال", "ذو القعدة", "ذو الحجة"
   ];
   var ARABIC_DIGITS = ["٠", "١", "٢", "٣", "٤", "٥", "٦", "٧", "٨", "٩"];
+  var MOE_COLOR = "#98D07C";
+  var MOE_COLOR_DARK = "#ADE39A";
 
   function defaultConfig() {
     return {
-      modules: { google_calendar: true, prayer_times: true, holidays: true },
+      modules: { google_calendar: true, prayer_times: true, holidays: true, moe_calendar: true },
       display: {
         time_24h: true,
         strike_passed_days: false,
@@ -53,6 +55,8 @@
     monthLoadedAt: 0,
     holidays: {},
     holidayYear: null,
+    moe: [],
+    moeYear: null,
     today: null,
     healthTimer: null,
     modal: null,
@@ -101,6 +105,7 @@
       out.modules.google_calendar = cfg.modules.google_calendar !== false;
       out.modules.prayer_times = cfg.modules.prayer_times !== false;
       out.modules.holidays = cfg.modules.holidays !== false;
+      out.modules.moe_calendar = cfg.modules.moe_calendar !== false;
     }
     if (cfg && cfg.display) {
       out.display.time_24h = cfg.display.time_24h !== false;
@@ -316,6 +321,10 @@
       state.holidays = {};
       state.holidayYear = null;
     }
+    if (state.moeYear !== data.year) {
+      state.moe = [];
+      state.moeYear = null;
+    }
     storageSet("mc:month:" + data.year + "-" + pad2(data.month), data);
   }
 
@@ -341,6 +350,14 @@
     if (hc && hc.holidays) {
       state.holidays = hc.holidays;
       state.holidayYear = year;
+    }
+  }
+
+  function applyCachedMoe(year) {
+    var mc = storageGet("mc:moe:" + year);
+    if (mc && mc.events) {
+      state.moe = mc.events;
+      state.moeYear = year;
     }
   }
 
@@ -375,6 +392,7 @@
     if (cached && cached.days) {
       applyMonthData(cached);
       applyCachedHolidays(ty);
+      applyCachedMoe(ty);
       render();
     }
 
@@ -383,6 +401,7 @@
       applyMonthData(data);
       if (navigator.onLine !== false) setBanner(null);
       loadHolidays(data.year);
+      loadMoe(data.year);
       render();
       prefetchNeighbors(data.year, data.month);
       return data;
@@ -396,6 +415,7 @@
       if (cachedNow && cachedNow.days) {
         applyMonthData(cachedNow);
         applyCachedHolidays(ty);
+        applyCachedMoe(ty);
         render();
       } else if (!state.monthData) {
         buildFallbackMonth(ty, tm);
@@ -445,6 +465,46 @@
       }
     });
   }
+
+  function loadMoe(year) {
+    if (!state.config.modules.moe_calendar) {
+      state.moe = [];
+      state.moeYear = year;
+      return;
+    }
+    if (state.moeYear === year) return;
+    fetchJSON("/api/moe?year=" + year, 10000).then(function (data) {
+      if (state.year !== year) return;
+      state.moe = (data && data.events) || [];
+      state.moeYear = year;
+      storageSet("mc:moe:" + year, { events: state.moe });
+      render();
+    }).catch(function () {
+      if (state.year !== year) return;
+      var cached = storageGet("mc:moe:" + year);
+      if (cached && cached.events) {
+        state.moe = cached.events;
+        state.moeYear = year;
+        render();
+      } else {
+        state.moe = [];
+        state.moeYear = null;
+      }
+    });
+  }
+
+  function moeEventsForDate(dateStr) {
+    if (!state.config.modules.moe_calendar) return [];
+    var out = [];
+    var list = state.moe || [];
+    for (var i = 0; i < list.length; i++) {
+      var ev = list[i];
+      if (ev && ev.start && ev.end && ev.start <= dateStr && dateStr <= ev.end) out.push(ev);
+    }
+    return out;
+  }
+
+  function moeColor() { return state.isNight ? MOE_COLOR_DARK : MOE_COLOR; }
 
   function changeMonth(delta) {
     if (!state.year || !state.month) return;
@@ -546,6 +606,7 @@
         if (holidayName) cell.className += " has-holiday";
         var events = day.events || [];
         if (events.length) cell.className += " has-event";
+        var moeEvents = moeEventsForDate(day.date);
         cell.setAttribute("data-date", day.date);
 
         var note = document.createElement("div");
@@ -576,6 +637,7 @@
         }
         if (hasNormalEvent) appendDot(dots, "dot-event");
         if (hasCriticalEvent) appendDot(dots, "dot-critical");
+        if (moeEvents.length) appendDot(dots, "dot-moe");
         stack.appendChild(dots);
 
         main.appendChild(stack);
@@ -600,46 +662,126 @@
     }
   }
 
+  function calendarEventKey(ev) {
+    return (ev.critical ? "critical" : "event") + "|" + (ev.title || "") + "|" +
+      (ev.time || "") + "|" + (ev.location || "");
+  }
+
+  function buildMonthAgenda(data) {
+    var entries = [];
+    var prefix = data.year + "-" + pad2(data.month) + "-";
+    var daysInMonth = (data.days && data.days.length) ? data.days.length : new Date(data.year, data.month, 0).getDate();
+    var monthStart = prefix + "01";
+    var monthEnd = prefix + pad2(daysInMonth);
+
+    if (state.config.modules.holidays) {
+      var holidays = state.holidays || {};
+      var dayHols = [];
+      Object.keys(holidays).forEach(function (d) {
+        if (d.indexOf(prefix) !== 0) return;
+        var day = parseInt(d.slice(prefix.length), 10);
+        if (isNaN(day)) return;
+        dayHols.push({ day: day, name: holidays[d] });
+      });
+      dayHols.sort(function (a, b) { return a.day - b.day; });
+      var hgroups = [];
+      dayHols.forEach(function (e) {
+        var last = hgroups.length ? hgroups[hgroups.length - 1] : null;
+        if (last && last.name === e.name && e.day === last.end + 1) {
+          last.end = e.day;
+        } else {
+          hgroups.push({ start: e.day, end: e.day, name: e.name, type: "holiday", order: 0 });
+        }
+      });
+      entries = entries.concat(hgroups);
+    }
+
+    if (state.config.modules.moe_calendar) {
+      (state.moe || []).forEach(function (ev) {
+        if (!ev || !ev.start || !ev.end) return;
+        if (ev.end < monthStart || ev.start > monthEnd) return;
+        var startDay = ev.start < monthStart ? 1 : parseInt(ev.start.slice(8, 10), 10);
+        var endDay = ev.end > monthEnd ? daysInMonth : parseInt(ev.end.slice(8, 10), 10);
+        if (isNaN(startDay) || isNaN(endDay) || endDay < startDay) return;
+        entries.push({
+          start: startDay,
+          end: endDay,
+          name: ev.title || "Academic event",
+          type: "moe",
+          order: 1
+        });
+      });
+    }
+
+    if (state.config.modules.google_calendar) {
+      var days = data.days || [];
+      var open = {};
+      var groups = [];
+      days.forEach(function (dayObj) {
+        var day = dayObj.day;
+        var seen = {};
+        var evs = dayObj.events || [];
+        for (var i = 0; i < evs.length; i++) {
+          var ev = evs[i];
+          var key = calendarEventKey(ev);
+          seen[key] = true;
+          var g = open[key];
+          if (g && g.end === day - 1) {
+            g.end = day;
+          } else {
+            g = {
+              start: day,
+              end: day,
+              name: ev.title || "(untitled)",
+              type: ev.critical ? "critical" : "event",
+              order: ev.critical ? 2 : 3
+            };
+            open[key] = g;
+            groups.push(g);
+          }
+        }
+        Object.keys(open).forEach(function (k) {
+          if (!seen[k]) delete open[k];
+        });
+      });
+      entries = entries.concat(groups);
+    }
+
+    entries.sort(function (a, b) {
+      if (a.start !== b.start) return a.start - b.start;
+      if (a.order !== b.order) return a.order - b.order;
+      if (a.end !== b.end) return a.end - b.end;
+      return String(a.name || "").localeCompare(String(b.name || ""));
+    });
+    return entries;
+  }
+
   function renderHolidayList(data) {
     var el = $("holiday-list");
     if (!el) return;
     el.innerHTML = "";
-    if (!state.config.modules.holidays) return;
-    var holidays = state.holidays || {};
-    var prefix = data.year + "-" + pad2(data.month) + "-";
-    var entries = [];
-    Object.keys(holidays).forEach(function (d) {
-      if (d.indexOf(prefix) !== 0) return;
-      var day = parseInt(d.slice(prefix.length), 10);
-      if (isNaN(day)) return;
-      entries.push({ day: day, name: holidays[d] });
-    });
-    entries.sort(function (a, b) { return a.day - b.day; });
+    var mods = state.config.modules;
+    if (!mods.holidays && !mods.google_calendar && !mods.moe_calendar) {
+      show(el, false);
+      return;
+    }
+    show(el, true);
+    var entries = buildMonthAgenda(data);
 
     if (!entries.length) {
       var empty = document.createElement("div");
       empty.className = "holiday-empty";
-      empty.textContent = "No public holidays this month";
+      empty.textContent = "No holidays or events this month";
       el.appendChild(empty);
       return;
     }
 
-    var groups = [];
-    entries.forEach(function (e) {
-      var last = groups.length ? groups[groups.length - 1] : null;
-      if (last && last.name === e.name && e.day === last.end + 1) {
-        last.end = e.day;
-      } else {
-        groups.push({ start: e.day, end: e.day, name: e.name });
-      }
-    });
-
     var mon = MONTHS_SHORT[data.month - 1];
-    groups.forEach(function (g) {
+    entries.forEach(function (g) {
       var item = document.createElement("span");
       item.className = "holiday-entry";
       var dot = document.createElement("i");
-      dot.className = "hdot";
+      dot.className = "hdot dot-" + g.type;
       dot.setAttribute("aria-hidden", "true");
       var date = document.createElement("b");
       date.textContent = (g.start === g.end ? pad2(g.start) : pad2(g.start) + "\u2013" + pad2(g.end)) + " " + mon;
@@ -658,6 +800,37 @@
     show($("day-modal"), false);
     show($("prayer-modal"), false);
     state.modal = null;
+  }
+
+  function appendModalEvent(body, titleText, timeText, locText, color) {
+    var item = document.createElement("div");
+    item.className = "event-item";
+
+    var bar = document.createElement("span");
+    bar.className = "event-bar";
+    bar.style.background = color;
+
+    var time = document.createElement("span");
+    time.className = "event-time";
+    time.textContent = timeText;
+
+    var wrap = document.createElement("div");
+    wrap.className = "event-body";
+    var title = document.createElement("div");
+    title.className = "event-title";
+    title.textContent = titleText;
+    wrap.appendChild(title);
+    if (locText) {
+      var loc = document.createElement("div");
+      loc.className = "event-loc";
+      loc.textContent = locText;
+      wrap.appendChild(loc);
+    }
+
+    item.appendChild(bar);
+    item.appendChild(time);
+    item.appendChild(wrap);
+    body.appendChild(item);
   }
 
   function openDayModal(dateStr) {
@@ -694,41 +867,19 @@
     }
 
     var events = day.events || [];
-    if (!events.length) {
+    var moeEvents = moeEventsForDate(day.date);
+    if (!events.length && !moeEvents.length) {
       var empty = document.createElement("div");
       empty.className = "modal-empty";
       empty.textContent = "No events on this day.";
       body.appendChild(empty);
     } else {
       events.forEach(function (ev) {
-        var item = document.createElement("div");
-        item.className = "event-item";
-
-        var bar = document.createElement("span");
-        bar.className = "event-bar";
-        bar.style.background = adjustEventColor(ev.color || "#5BB8BD");
-
-        var time = document.createElement("span");
-        time.className = "event-time";
-        time.textContent = ev.time || "";
-
-        var wrap = document.createElement("div");
-        wrap.className = "event-body";
-        var title = document.createElement("div");
-        title.className = "event-title";
-        title.textContent = ev.title || "(untitled)";
-        wrap.appendChild(title);
-        if (ev.location) {
-          var loc = document.createElement("div");
-          loc.className = "event-loc";
-          loc.textContent = ev.location;
-          wrap.appendChild(loc);
-        }
-
-        item.appendChild(bar);
-        item.appendChild(time);
-        item.appendChild(wrap);
-        body.appendChild(item);
+        appendModalEvent(body, ev.title || "(untitled)", ev.time || "", ev.location || "",
+          adjustEventColor(ev.color || "#5BB8BD"));
+      });
+      moeEvents.forEach(function (ev) {
+        appendModalEvent(body, ev.title || "(untitled)", ev.type || "Academic", "", moeColor());
       });
     }
 

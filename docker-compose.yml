@@ -15,6 +15,7 @@ services:
       - calendar-svc
       - prayer-svc
       - holidays-svc
+      - moe-svc
       - admin-svc
     restart: unless-stopped
 
@@ -37,6 +38,10 @@ services:
     <<: *python-service
     build: ./holidays-svc
 
+  moe-svc:
+    <<: *python-service
+    build: ./moe-svc
+
   admin-svc:
     <<: *python-service
     build: ./admin-svc
@@ -49,6 +54,7 @@ services:
       - CALENDAR_SVC_URL=http://calendar-svc:8000
       - PRAYER_SVC_URL=http://prayer-svc:8000
       - HOLIDAYS_SVC_URL=http://holidays-svc:8000
+      - MOE_SVC_URL=http://moe-svc:8000
 
 volumes:
   calendar-data:
