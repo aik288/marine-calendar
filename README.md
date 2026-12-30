@@ -79,12 +79,15 @@ Admin PC ──► admin-svc:2648 (direct)
 4. **Credentials → Create credentials → OAuth client ID → Web application**.
    - Authorized redirect URI: `PUBLIC_BASE_URL` + `/api/admin/oauth/callback`.
    - **Google rejects raw IP addresses and non-public TLDs** (`localhost`/`*.local`/`192.168.x.x`) with *"Invalid Redirect: must end with a public top-level domain"*, and **requires `https://` for every host except `localhost`**. Use an HTTPS hostname that reaches the admin port (2648), for example:
-     - **Tailscale (recommended if you already use it)**: on the server, enable HTTPS certificates in the Tailscale admin console (DNS → HTTPS Certificates), then expose the admin container over HTTPS on your tailnet:
+     - **Tailscale (recommended if you already use it)**: on the server, enable HTTPS certificates in the Tailscale admin console (DNS → HTTPS Certificates), then expose the gateway and admin over HTTPS on your tailnet:
        ```bash
-       tailscale serve --bg --https=443 http://127.0.0.1:2648
+       # app + APIs on https://<machine>.<tailnet>.ts.net/           -> gateway :3862
+       tailscale serve --bg --https=443  http://127.0.0.1:3862
+       # admin + OAuth on https://<machine>.<tailnet>.ts.net:8443/  -> admin-svc :2648
+       tailscale serve --bg --https=8443 http://127.0.0.1:2648
        tailscale serve status
        ```
-       Set `PUBLIC_BASE_URL=https://<machine>.<tailnet>.ts.net` (no port), add `https://<machine>.<tailnet>.ts.net/api/admin/oauth/callback` to Google, and open the admin UI at `https://<machine>.<tailnet>.ts.net/admin/` from a device on the tailnet. Only the tailnet can reach it; the tablet still uses `http://<lan-ip>:3862/`.
+       Set `PUBLIC_BASE_URL=https://<machine>.<tailnet>.ts.net:8443`, add `https://<machine>.<tailnet>.ts.net:8443/api/admin/oauth/callback` to Google, and open the admin UI at `https://<machine>.<tailnet>.ts.net:8443/admin/` from a device on the tailnet. The tablet can use `https://<machine>.<tailnet>.ts.net/` if it has Tailscale installed (same tailnet), otherwise it keeps using `http://<lan-ip>:3862/` (Tailscale Serve is tailnet-only, so LAN access is unaffected).
      - **Own domain + TLS reverse proxy** (Caddy/nginx with Let's Encrypt): `PUBLIC_BASE_URL=https://calendar.example.com`, redirect URI `https://calendar.example.com/api/admin/oauth/callback`.
      - **SSH tunnel**: `PUBLIC_BASE_URL=http://localhost:2648`, redirect URI `http://localhost:2648/api/admin/oauth/callback`, then `ssh -L 2648:localhost:2648 user@server` and open `http://localhost:2648/admin/`.
      - `nip.io`-style hostnames still need an HTTPS terminator in front; Google will not accept plain `http://...nip.io`.
