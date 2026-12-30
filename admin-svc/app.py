@@ -86,6 +86,9 @@ DEFAULT_CONFIG = {
     },
 }
 
+app = FastAPI(title="admin-svc")
+
+
 # --------------------------------------------------------------------------- SSE broadcast for tablet config push
 _config_subscribers: set[asyncio.Queue] = set()
 
@@ -136,9 +139,6 @@ async def config_stream(request: Request):
 @app.on_event("startup")
 async def _startup():
     asyncio.create_task(_config_broadcaster())
-
-
-app = FastAPI(title="admin-svc")
 
 
 # --------------------------------------------------------------------------- files
