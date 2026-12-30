@@ -11,7 +11,7 @@ A bilingual (Dhivehi / English) wall-calendar display for a **Huawei MediaPad T3
 - **Light-only theme** for now (automatic night/dark mode has been removed).
 - Shows an on-screen notice when the server is unreachable or there is no internet.
 - Two host ports: **3862** for the tablet display (read-only) and **2648** for the admin UI / Google OAuth.
-- Touch controls (touchscreen-optimised): **drag/swipe up or down** to follow your finger and switch months (springs back if the drag is short; a directional slide plays on release), **tap a day** = events popup with Back button, **Prayer Times** circular icon button = today's times.
+- Touch controls (touchscreen-optimised): **drag/swipe up or down** to follow your finger and switch months (springs back if the drag is short; a directional slide plays on release), **tap a day** = events popup with Back button, **Prayer Times** circular icon button = today's times, **hold the clock for 5 seconds** = refresh all data.
 - Tablet side is a single static HTML/CSS/JS page (no frameworks, no external requests, self-hosted fonts) and a **Fully Kiosk Browser** setup for motion-detection screen-off.
 
 ## Architecture

@@ -390,8 +390,8 @@
   }
 
   function refreshAll() {
-    var btn = $("refresh-btn");
-    if (btn) btn.classList.add("spinning");
+    var clock = $("clock");
+    if (clock) clock.classList.add("clock-refreshing");
     // Clear all localStorage caches for current month/year
     if (state.year && state.month) {
       localStorage.removeItem("mc:month:" + state.year + "-" + pad2(state.month));
@@ -417,8 +417,8 @@
     // Also reload prayer if modal is open
     if (state.modal === "prayer") openPrayerModal();
     setTimeout(function () {
-      if (btn) btn.classList.remove("spinning");
-    }, 1500);
+      if (clock) clock.classList.remove("clock-refreshing");
+    }, 1600);
   }
 
   function loadHolidays(year) {
@@ -622,6 +622,9 @@
     while (cells.length % 7 !== 0) cells.push(null);
 
     var dayClasses = data.day_classes || {};
+    var hasServerClasses = !!data.day_classes;
+    var today = state.today;
+    var strikeOn = state.config.display && state.config.display.strike_passed_days === true;
 
     var html = [];
     for (var r = 0; r < cells.length / 7; r++) {
@@ -632,7 +635,17 @@
           html.push('<div class="day-cell empty"></div>');
           continue;
         }
-        var cls = dayClasses[day.date] || "day-cell";
+        var cls = dayClasses[day.date];
+        if (!cls) {
+          cls = "day-cell";
+          var weekend = day.weekday === 5 || day.weekday === 6;
+          if (weekend) cls += " weekend";
+          if (today && day.date === today) cls += " today";
+          else if (today && day.date < today) { cls += " passed"; if (strikeOn) cls += " strike"; }
+          if (state.holidays && state.holidays[day.date]) cls += " has-holiday";
+          if (day.events && day.events.length) cls += " has-event";
+          if (moeEventsForDate(day.date).length) cls += " has-moe";
+        }
 
         html.push('<div class="', cls, '" data-date="', day.date, '">');
 
@@ -830,7 +843,7 @@
       return;
     }
     show(el, true);
-    var entries = data.agenda || [];
+    var entries = data.agenda || (data.agenda === undefined ? buildMonthAgenda(data) : []);
 
     if (!entries.length) {
       var empty = document.createElement("div");
@@ -1023,9 +1036,43 @@
       openPrayerModal();
     });
 
-    $("refresh-btn").addEventListener("click", function () {
-      refreshAll();
-    });
+    // Hold clock for 5 seconds to refresh (avoids accidental taps / UI clutter)
+    (function () {
+      var timer = null;
+      var startX = 0, startY = 0;
+      var clock = $("clock");
+      if (!clock) return;
+      function clear() {
+        if (timer) { clearTimeout(timer); timer = null; }
+      }
+      clock.addEventListener("touchstart", function (ev) {
+        if (!ev.touches || !ev.touches.length) return;
+        clear();
+        startX = ev.touches[0].clientX;
+        startY = ev.touches[0].clientY;
+        timer = setTimeout(function () {
+          timer = null;
+          clock.classList.add("clock-refreshing");
+          refreshAll();
+          setTimeout(function () { clock.classList.remove("clock-refreshing"); }, 1600);
+        }, 5000);
+      }, false);
+      clock.addEventListener("touchmove", function (ev) {
+        if (!timer || !ev.touches || !ev.touches.length) return;
+        var dx = Math.abs(ev.touches[0].clientX - startX);
+        var dy = Math.abs(ev.touches[0].clientY - startY);
+        if (dx > 10 || dy > 10) clear();
+      }, false);
+      clock.addEventListener("touchend", clear, false);
+      clock.addEventListener("touchcancel", clear, false);
+      // Mouse fallback for desktop testing
+      clock.addEventListener("mousedown", function () {
+        clear();
+        timer = setTimeout(function () { timer = null; refreshAll(); }, 5000);
+      });
+      clock.addEventListener("mouseup", clear);
+      clock.addEventListener("mouseleave", clear);
+    })();
 
     document.addEventListener("click", function (ev) {
       var el = ev.target;
@@ -1049,7 +1096,7 @@
 
     document.addEventListener("touchstart", function (ev) {
       if (state.modal || !ev.touches || !ev.touches.length) { swipe = null; return; }
-      if (closestClass(ev.target, "holiday-list") || closestClass(ev.target, "cal-footer") || closestClass(ev.target, "refresh-btn")) {
+      if (closestClass(ev.target, "holiday-list") || closestClass(ev.target, "cal-footer") || closestClass(ev.target, "clock") || closestClass(ev.target, "header-right")) {
         swipe = null;
         return;
       }
