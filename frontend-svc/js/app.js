@@ -389,6 +389,38 @@
     });
   }
 
+  function refreshAll() {
+    var btn = $("refresh-btn");
+    if (btn) btn.classList.add("spinning");
+    // Clear all localStorage caches for current month/year
+    if (state.year && state.month) {
+      localStorage.removeItem("mc:month:" + state.year + "-" + pad2(state.month));
+    }
+    if (state.holidayYear) {
+      localStorage.removeItem("mc:holidays:" + state.holidayYear);
+    }
+    if (state.moeYear) {
+      localStorage.removeItem("mc:moe:" + state.moeYear);
+    }
+    localStorage.removeItem("mc:prayer");
+    localStorage.removeItem("mc:config");
+    localStorage.removeItem("mc:today");
+    // Force reload config and current month
+    state.config = defaultConfig();
+    state.holidays = {};
+    state.holidayYear = null;
+    state.moe = [];
+    state.moeYear = null;
+    state.today = null;
+    loadConfig();
+    loadMonth(state.year, state.month);
+    // Also reload prayer if modal is open
+    if (state.modal === "prayer") openPrayerModal();
+    setTimeout(function () {
+      if (btn) btn.classList.remove("spinning");
+    }, 1500);
+  }
+
   function loadHolidays(year) {
     if (!state.config.modules.holidays) {
       state.holidays = {};
@@ -1033,6 +1065,10 @@
       openPrayerModal();
     });
 
+    $("refresh-btn").addEventListener("click", function () {
+      refreshAll();
+    });
+
     document.addEventListener("click", function (ev) {
       var el = ev.target;
       while (el && el !== document) {
@@ -1055,7 +1091,7 @@
 
     document.addEventListener("touchstart", function (ev) {
       if (state.modal || !ev.touches || !ev.touches.length) { swipe = null; return; }
-      if (closestClass(ev.target, "holiday-list") || closestClass(ev.target, "cal-footer")) {
+      if (closestClass(ev.target, "holiday-list") || closestClass(ev.target, "cal-footer") || closestClass(ev.target, "refresh-btn")) {
         swipe = null;
         return;
       }
