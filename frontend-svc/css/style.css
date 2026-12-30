@@ -331,14 +331,6 @@ body.month-snap-back .bottom-bar {
 .weekend .day-num { color: #E8503A; }
 .weekend .hijri { color: #E8503A; }
 
-/* event day: hand-drawn box around the date */
-.has-event .day-num {
-  border: 0.24vh solid #3A3A42;
-  border-radius: 8px 11px 7px 12px;
-  padding: 0.1vh 0.4vw 0.15vh;
-  transform: rotate(-1.6deg);
-}
-
 /* today: coral circle drawn behind the number (perfectly centred, no layout shift) */
 .today .day-num::before {
   content: "";
@@ -631,7 +623,7 @@ html.theme-dark .day-num { color: #E9E9EF; }
 html.theme-dark .hijri { color: #8F939D; }
 html.theme-dark .weekend .day-num,
 html.theme-dark .weekend .hijri { color: #F26A55; }
-html.theme-dark .has-event .day-num { border-color: #DCDCE4; }
+
 html.theme-dark .today .day-num::before { border-color: #F26A55; }
 html.theme-dark .strike .day-num:after { background: #6E727C; }
 html.theme-dark .prayer-btn {

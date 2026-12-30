@@ -78,6 +78,10 @@ DEFAULT_CONFIG = {
         "night_mode": True,
         "night_start": "19:00",
         "night_end": "06:00",
+        "theme_override": "auto",  # auto | light | dark
+        "refresh_nonce": "",
+        "jump_month": "",  # YYYY-MM
+        "jump_nonce": "",
     },
 }
 
@@ -122,12 +126,19 @@ def load_config() -> dict:
     out = {}
     for key in ("modules", "google", "holidays", "display"):
         out[key] = {**DEFAULT_CONFIG[key], **(cfg.get(key) or {})}
+    theme_override = str(out["display"].get("theme_override") or "auto").lower()
+    if theme_override not in ("auto", "light", "dark"):
+        theme_override = "auto"
     out["display"] = {
         "time_24h": bool(out["display"].get("time_24h", True)),
         "strike_passed_days": bool(out["display"].get("strike_passed_days", False)),
         "night_mode": bool(out["display"].get("night_mode", True)),
         "night_start": _valid_time(out["display"].get("night_start"), "19:00"),
         "night_end": _valid_time(out["display"].get("night_end"), "06:00"),
+        "theme_override": theme_override,
+        "refresh_nonce": str(out["display"].get("refresh_nonce") or ""),
+        "jump_month": str(out["display"].get("jump_month") or ""),
+        "jump_nonce": str(out["display"].get("jump_nonce") or ""),
     }
     return out
 
@@ -253,6 +264,10 @@ async def public_config():
             "night_mode": bool(cfg["display"].get("night_mode", True)),
             "night_start": _valid_time(cfg["display"].get("night_start"), "19:00"),
             "night_end": _valid_time(cfg["display"].get("night_end"), "06:00"),
+            "theme_override": cfg["display"].get("theme_override", "auto"),
+            "refresh_nonce": cfg["display"].get("refresh_nonce", ""),
+            "jump_month": cfg["display"].get("jump_month", ""),
+            "jump_nonce": cfg["display"].get("jump_nonce", ""),
         },
     }
 
@@ -311,6 +326,13 @@ def _apply_config_patch(patch: dict, cfg: dict) -> dict:
         for key in ("night_start", "night_end"):
             if key in patch["display"] and _valid_time(patch["display"][key]):
                 cfg["display"][key] = patch["display"][key]
+        if "theme_override" in patch["display"]:
+            v = str(patch["display"].get("theme_override") or "auto").lower()
+            if v in ("auto", "light", "dark"):
+                cfg["display"]["theme_override"] = v
+        for key in ("refresh_nonce", "jump_month", "jump_nonce"):
+            if key in patch["display"]:
+                cfg["display"][key] = str(patch["display"].get(key) or "")
 
     return cfg
 

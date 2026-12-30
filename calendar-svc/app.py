@@ -559,8 +559,6 @@ def _build_day_classes(days: dict, holidays: dict, moe_events: list, year: int, 
                 cls.append("strike")
         if (holidays or {}).get(day_iso):
             cls.append("has-holiday")
-        if bucket.get("events"):
-            cls.append("has-event")
         if day_iso in moe_dates:
             cls.append("has-moe")
         out[day_iso] = " ".join(cls)

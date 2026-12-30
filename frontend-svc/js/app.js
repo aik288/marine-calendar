@@ -42,7 +42,11 @@
         strike_passed_days: false,
         night_mode: true,
         night_start: "19:00",
-        night_end: "06:00"
+        night_end: "06:00",
+        theme_override: "auto",
+        refresh_nonce: "",
+        jump_month: "",
+        jump_nonce: ""
       }
     };
   }
@@ -59,13 +63,16 @@
     moeYear: null,
     today: null,
     healthTimer: null,
+    dataPollTimer: null,
     modal: null,
     loadSeq: 0,
     suppressClickUntil: 0,
     clockTimer: null,
     monthAnimTimer: null,
     monthSnapTimer: null,
-    isNight: null
+    isNight: null,
+    lastRefreshNonce: null,
+    lastJumpNonce: null
   };
 
   function $(id) { return document.getElementById(id); }
@@ -115,6 +122,11 @@
       out.display.night_mode = cfg.display.night_mode !== false;
       out.display.night_start = validTime(cfg.display.night_start, "19:00");
       out.display.night_end = validTime(cfg.display.night_end, "06:00");
+      var ov = String(cfg.display.theme_override || "auto").toLowerCase();
+      out.display.theme_override = (ov === "light" || ov === "dark") ? ov : "auto";
+      out.display.refresh_nonce = String(cfg.display.refresh_nonce || "");
+      out.display.jump_month = String(cfg.display.jump_month || "");
+      out.display.jump_nonce = String(cfg.display.jump_nonce || "");
     }
     return out;
   }
@@ -205,6 +217,15 @@
     }, 30000);
   }
 
+  function scheduleDataPoll() {
+    if (state.dataPollTimer) clearInterval(state.dataPollTimer);
+    state.dataPollTimer = setInterval(function () {
+      if (document.visibilityState !== "visible") return;
+      loadConfig();
+      if (state.year && state.month) loadMonth(state.year, state.month);
+    }, 300000);
+  }
+
   // ------------------------------------------------------------ clock + theme
 
   function parseMinutes(hhmm) {
@@ -217,6 +238,8 @@
 
   function isNightNow() {
     var d = (state.config && state.config.display) || {};
+    if (d.theme_override === "dark") return true;
+    if (d.theme_override === "light") return false;
     if (d.night_mode === false) return false;
     var start = parseMinutes(d.night_start || "19:00");
     var end = parseMinutes(d.night_end || "06:00");
@@ -433,21 +456,68 @@
     });
   }
 
+  function applyRemoteCommands(prevCfg, nextCfg) {
+    var prev = (prevCfg && prevCfg.display) || {};
+    var next = (nextCfg && nextCfg.display) || {};
+    var didJump = false;
+
+    var jumpNonce = String(next.jump_nonce || "");
+    var jumpMonth = String(next.jump_month || "");
+    var lastJump = String(state.lastJumpNonce || storageGet("mc:jump_nonce") || "");
+    if (jumpNonce && jumpNonce !== lastJump) {
+      state.lastJumpNonce = jumpNonce;
+      storageSet("mc:jump_nonce", jumpNonce);
+      var m = /^([0-9]{4})-([0-9]{2})$/.exec(jumpMonth);
+      if (m) {
+        var y = parseInt(m[1], 10);
+        var mo = parseInt(m[2], 10);
+        if (y >= 1900 && y <= 2200 && mo >= 1 && mo <= 12) {
+          didJump = true;
+          loadMonth(y, mo);
+        }
+      }
+    } else if (jumpNonce && !state.lastJumpNonce) {
+      state.lastJumpNonce = jumpNonce;
+    }
+
+    var refreshNonce = String(next.refresh_nonce || "");
+    var lastRefresh = String(state.lastRefreshNonce || storageGet("mc:refresh_nonce") || "");
+    if (refreshNonce && refreshNonce !== lastRefresh) {
+      state.lastRefreshNonce = refreshNonce;
+      storageSet("mc:refresh_nonce", refreshNonce);
+      if (prevCfg) {
+        refreshAll();
+        return;
+      }
+    } else if (refreshNonce && !state.lastRefreshNonce) {
+      state.lastRefreshNonce = refreshNonce;
+    }
+
+    if (!didJump && prevCfg && prev.jump_month !== next.jump_month && next.jump_month) {
+      var m2 = /^([0-9]{4})-([0-9]{2})$/.exec(String(next.jump_month));
+      if (m2) loadMonth(parseInt(m2[1], 10), parseInt(m2[2], 10));
+    }
+  }
+
   function loadConfig() {
     return fetchJSON("/api/config", 6000).then(function (cfg) {
+      var prev = state.config;
       state.config = mergeConfig(cfg);
       storageSet("mc:config", state.config);
       syncTheme();
       applyModules();
       render();
+      applyRemoteCommands(prev, state.config);
       return state.config;
     }).catch(function () {
       var cached = storageGet("mc:config");
       if (cached) {
+        var prev2 = state.config;
         state.config = mergeConfig(cached);
         syncTheme();
         applyModules();
         render();
+        applyRemoteCommands(prev2, state.config);
       }
     });
   }
@@ -706,7 +776,7 @@
           if (today && day.date === today) cls += " today";
           else if (today && day.date < today) { cls += " passed"; if (strikeOn) cls += " strike"; }
           if (state.holidays && state.holidays[day.date]) cls += " has-holiday";
-          if (day.events && day.events.length) cls += " has-event";
+
           if (moeEventsForDate(day.date).length) cls += " has-moe";
         }
 
@@ -1257,6 +1327,8 @@
     var cachedConfig = storageGet("mc:config");
     if (cachedConfig) state.config = mergeConfig(cachedConfig);
     state.today = storageGet("mc:today");
+    state.lastRefreshNonce = storageGet("mc:refresh_nonce") || "";
+    state.lastJumpNonce = storageGet("mc:jump_nonce") || "";
     syncTheme();
     applyModules();
     updateClock();
@@ -1265,6 +1337,7 @@
     loadMonth(null, null);
     checkHealth();
     scheduleHealth();
+    scheduleDataPoll();
   }
 
   init();

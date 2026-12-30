@@ -112,7 +112,27 @@
         <label>Night starts<input type="time" id="disp-night-start" value="19:00"></label>
         <label>Day starts<input type="time" id="disp-night-end" value="06:00"></label>
       </div>
+      <label>Theme override
+        <select id="disp-theme-override">
+          <option value="auto">Auto (use night schedule)</option>
+          <option value="light">Force light</option>
+          <option value="dark">Force dark</option>
+        </select>
+      </label>
       <div class="actions"><button class="btn primary" id="save-display">Save display</button></div>
+    </section>
+
+    <section class="card">
+      <h2>Tablet control</h2>
+      <p class="muted">These commands are picked up by the tablet on its next poll (about every 5 minutes) or page reload.</p>
+      <div class="row2">
+        <label>Jump to month<input type="month" id="ctrl-jump-month"></label>
+        <div class="actions" style="align-self:end"><button class="btn" id="ctrl-jump">Send jump</button></div>
+      </div>
+      <div class="actions">
+        <button class="btn" id="ctrl-refresh">Refresh tablet now</button>
+      </div>
+      <p class="muted" id="ctrl-status"></p>
     </section>
   </main>
 </div>

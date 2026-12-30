@@ -76,3 +76,7 @@
 - [x] Fix: backend agenda/day_classes were keyed to today's month instead of the requested month (caused bottom list to disappear on non-current months); fixed to use requested year/month. Frontend keeps fallback to local agenda build for old cached payloads.
 - [x] Refresh control changed: removed header refresh button (it crowded the clock) and replaced with a hidden gesture — hold the clock for 5 seconds to refresh all cached data/config/month/prayer. Rebuild `frontend-svc` (and `calendar-svc` for the agenda fix).
 - [x] Dark mode re-added (same auto-toggle as before): tablet local clock switches `theme-dark` between configurable night start/day start (default 19:00–06:00), with admin Display controls restored (`night_mode`, `night_start`, `night_end`), theme-color meta update, dark CSS palette, and event-color lightening for dark backgrounds. Rebuild `frontend-svc` and `admin-svc`.
+- [x] Removed hand-drawn box outline (`.has-event .day-num` border) from Google Calendar event days; indicators are dots only (holiday coral, event teal, critical grey, MOE green).
+- [x] Tablet now polls for updated month data every 5 minutes while visible (`scheduleDataPoll`).
+- [x] Admin Display: added Theme override dropdown (Auto/Light/Dark).
+- [x] Admin Tablet control card: "Refresh tablet now" (sets `refresh_nonce`), "Jump to month" (sets `jump_month` + `jump_nonce`). Tablet picks up on next poll (~5 min) or reload. Nonce persisted to localStorage to avoid re-triggering.

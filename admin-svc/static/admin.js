@@ -113,6 +113,8 @@
     $("disp-night").checked = !(cfg.display && cfg.display.night_mode === false);
     $("disp-night-start").value = (cfg.display && cfg.display.night_start) || "19:00";
     $("disp-night-end").value = (cfg.display && cfg.display.night_end) || "06:00";
+    $("disp-theme-override").value = (cfg.display && cfg.display.theme_override) || "auto";
+    $("ctrl-jump-month").value = (cfg.display && cfg.display.jump_month) || "";
     $("holidays-url").value = (cfg.holidays && cfg.holidays.ics_url) || "";
     if (state.meta) $("redirect-uri").textContent = state.meta.redirect_uri;
     renderSubs();
@@ -324,7 +326,7 @@
       var date = document.createElement("span");
       date.textContent = ev.start === ev.end ? ev.start : ev.start + " \u2013 " + ev.end;
       var name = document.createElement("b");
-      name.textContent = ev.title + (ev.type ? " (" + ev.type + ")" : "");
+      name.textContent = ev.title;
       row.appendChild(date);
       row.appendChild(name);
       box.appendChild(row);
@@ -505,12 +507,37 @@
           strike_passed_days: $("disp-strike").checked,
           night_mode: $("disp-night").checked,
           night_start: $("disp-night-start").value || "19:00",
-          night_end: $("disp-night-end").value || "06:00"
+          night_end: $("disp-night-end").value || "06:00",
+          theme_override: $("disp-theme-override").value || "auto"
         }
       }
     }).then(function (res) {
       state.config = res.config;
       toast("Display settings saved");
+    }).catch(function (err) { toast(err.message, true); });
+  });
+
+  $("ctrl-refresh").addEventListener("click", function () {
+    api("/api/admin/config", {
+      method: "PUT",
+      body: { display: { refresh_nonce: String(Date.now()) } }
+    }).then(function (res) {
+      state.config = res.config;
+      $("ctrl-status").textContent = "Refresh command sent.";
+      toast("Refresh command sent to tablet");
+    }).catch(function (err) { toast(err.message, true); });
+  });
+
+  $("ctrl-jump").addEventListener("click", function () {
+    var month = $("ctrl-jump-month").value;
+    if (!month) { toast("Pick a month first", true); return; }
+    api("/api/admin/config", {
+      method: "PUT",
+      body: { display: { jump_month: month, jump_nonce: String(Date.now()) } }
+    }).then(function (res) {
+      state.config = res.config;
+      $("ctrl-status").textContent = "Jump command sent for " + month + ".";
+      toast("Tablet will jump to " + month);
     }).catch(function (err) { toast(err.message, true); });
   });
 
