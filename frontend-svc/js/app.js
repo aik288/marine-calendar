@@ -465,6 +465,13 @@
     applyModules();
   }
 
+  function appendDot(container, cls) {
+    var dot = document.createElement("i");
+    dot.className = "cal-dot " + cls;
+    dot.setAttribute("aria-hidden", "true");
+    container.appendChild(dot);
+  }
+
   function renderGrid(data) {
     var grid = $("grid");
     grid.innerHTML = "";
@@ -515,16 +522,27 @@
 
         var main = document.createElement("div");
         main.className = "day-main";
+        var stack = document.createElement("div");
+        stack.className = "day-stack";
         var num = document.createElement("span");
         num.className = "day-num";
         num.textContent = pad2(day.day);
-        main.appendChild(num);
-        if (holidayName) {
-          var hdot = document.createElement("span");
-          hdot.className = "holiday-dot";
-          hdot.setAttribute("aria-hidden", "true");
-          main.appendChild(hdot);
+        stack.appendChild(num);
+
+        var dots = document.createElement("span");
+        dots.className = "day-dots";
+        if (holidayName) appendDot(dots, "dot-holiday");
+        var hasNormalEvent = false;
+        var hasCriticalEvent = false;
+        for (i = 0; i < events.length; i++) {
+          if (events[i].critical) hasCriticalEvent = true;
+          else hasNormalEvent = true;
         }
+        if (hasNormalEvent) appendDot(dots, "dot-event");
+        if (hasCriticalEvent) appendDot(dots, "dot-critical");
+        stack.appendChild(dots);
+
+        main.appendChild(stack);
         cell.appendChild(main);
 
         var hij = document.createElement("div");

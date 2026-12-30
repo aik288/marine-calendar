@@ -54,7 +54,11 @@ STATIC_DIR = Path(__file__).resolve().parent / "static"
 
 DEFAULT_CONFIG = {
     "modules": {"google_calendar": True, "prayer_times": True, "holidays": True},
-    "google": {"calendar_ids": ["primary"], "subscriptions": []},
+    "google": {
+        "calendar_ids": ["primary"],
+        "critical_calendar_ids": [],
+        "subscriptions": [],
+    },
     "holidays": {
         "ics_url": (
             "https://calendar.google.com/calendar/ical/"
@@ -263,6 +267,10 @@ def _apply_config_patch(patch: dict, cfg: dict) -> dict:
             cfg["google"]["calendar_ids"] = [
                 str(x).strip() for x in g["calendar_ids"] if str(x).strip()
             ]
+        if "critical_calendar_ids" in g and isinstance(g["critical_calendar_ids"], list):
+            cfg["google"]["critical_calendar_ids"] = [
+                str(x).strip() for x in g["critical_calendar_ids"] if str(x).strip()
+            ]
         if "subscriptions" in g and isinstance(g["subscriptions"], list):
             subs = []
             for s in g["subscriptions"]:
@@ -272,6 +280,7 @@ def _apply_config_patch(patch: dict, cfg: dict) -> dict:
                             "id": str(s.get("id") or uuid.uuid4().hex[:10]),
                             "name": str(s.get("name") or s["url"]),
                             "url": str(s["url"]),
+                            "critical": bool(s.get("critical")),
                         }
                     )
             cfg["google"]["subscriptions"] = subs
@@ -394,7 +403,14 @@ async def add_subscription(payload: dict = Body(...)):
     subs = cfg["google"].get("subscriptions") or []
     if any(isinstance(s, dict) and s.get("url") == url for s in subs):
         raise HTTPException(status_code=400, detail="subscription already exists")
-    subs.append({"id": uuid.uuid4().hex[:10], "name": name, "url": url})
+    subs.append(
+        {
+            "id": uuid.uuid4().hex[:10],
+            "name": name,
+            "url": url,
+            "critical": bool(payload.get("critical")),
+        }
+    )
     cfg["google"]["subscriptions"] = subs
     save_config(cfg)
     return {"ok": True, "config": cfg}

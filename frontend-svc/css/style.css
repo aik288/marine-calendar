@@ -185,56 +185,70 @@ button { font-family: inherit; }
   width: 14.2857%;
   vertical-align: top;
   border-bottom: 1px solid #ECECEF;
-  padding: 0.8vh 0.7vw 0.2vh 1.1vw;
+  padding: 0.6vh 0.7vw 0.15vh 1.1vw;
   overflow: hidden;
   cursor: pointer;
 }
 .day-cell.empty { cursor: default; }
 
 .day-note {
-  height: 1.85vh;
-  font-size: 1.1vh;
+  height: 1.55vh;
+  font-size: 1.08vh;
   font-weight: 600;
-  line-height: 1.7vh;
+  line-height: 1.55vh;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
   color: #5BB8BD;
 }
 .day-main {
-  display: flex;
-  align-items: flex-start;
-  margin-top: 0.15vh;
+  display: block;
+  margin-top: 0.1vh;
+  line-height: 0;
+  font-size: 0;
+}
+.day-stack {
+  display: inline-block;
+  vertical-align: top;
+  text-align: center;
 }
 .day-num {
   position: relative;
   z-index: 0;
-  display: inline-block;
+  display: block;
   font-size: 3.7vh;
   font-weight: 500;
-  line-height: 1.15;
+  line-height: 1.1;
   color: #3A3A42;
-  padding: 0.15vh 0.35vw;
-  flex: none;
+  padding: 0.1vh 0.4vw;
 }
-.holiday-dot {
-  flex: none;
+.day-dots {
+  display: block;
+  height: 1vh;
+  padding-top: 0.36vh;
+  line-height: 0;
+  text-align: center;
+  white-space: nowrap;
+}
+.cal-dot {
   display: inline-block;
-  width: 0.78vh;
-  height: 0.78vh;
-  margin-left: 0.5vw;
-  margin-top: 0.4vh;
+  width: 0.6vh;
+  height: 0.6vh;
+  margin: 0 0.12vw;
   border-radius: 50%;
-  background: #E8503A;
+  vertical-align: top;
 }
+.dot-holiday { background: #E8503A; }
+.dot-event { background: #5BB8BD; }
+.dot-critical { background: #9A9AA0; }
 .day-cell.passed .day-note,
 .day-cell.passed .day-main,
 .day-cell.passed .hijri { opacity: 0.45; }
 .hijri {
-  margin-top: 0.25vh;
+  margin-top: 0.05vh;
   font-family: "Noto Naskh Arabic", "Noto Sans Arabic", serif;
-  font-size: 1.9vh;
-  line-height: 1.25;
+  font-size: 1.88vh;
+  line-height: 1.22;
   color: #9A9AA0;
   white-space: nowrap;
   overflow: hidden;
@@ -243,7 +257,7 @@ button { font-family: inherit; }
   font-size: 1.8vh;
   font-weight: 700;
   color: #55555F;
-  line-height: 1.15;
+  line-height: 1.1;
 }
 
 /* weekend */
@@ -258,20 +272,20 @@ button { font-family: inherit; }
   transform: rotate(-1.6deg);
 }
 
-/* today: loose coral circle drawn behind the number (no layout shift) */
+/* today: coral circle drawn behind the number (perfectly centred, no layout shift) */
 .today .day-num::before {
   content: "";
   position: absolute;
   z-index: -1;
   left: 50%;
   top: 50%;
-  width: 5.4vh;
-  height: 5.4vh;
-  margin-left: -2.7vh;
-  margin-top: -2.7vh;
-  border: 0.32vh solid #E8503A;
-  border-radius: 48% 52% 50% 50% / 52% 48% 52% 48%;
-  transform: rotate(-4deg);
+  width: 4.95vh;
+  height: 4.95vh;
+  margin: 0;
+  border: 0.3vh solid #E8503A;
+  border-radius: 50%;
+  -webkit-transform: translate(-50%, -50%);
+  transform: translate(-50%, -50%);
 }
 
 /* strike passed days (optional) */
@@ -530,7 +544,7 @@ html.theme-dark .weekend .day-num,
 html.theme-dark .weekend .hijri { color: #F26A55; }
 html.theme-dark .day-label { color: #F26A55; }
 html.theme-dark .has-event .day-num { border-color: #DCDCE4; }
-html.theme-dark .today .day-num { border-color: #F26A55; }
+html.theme-dark .today .day-num::before { border-color: #F26A55; }
 html.theme-dark .strike .day-num:after { background: #6E727C; }
 html.theme-dark .prayer-btn {
   background: #2A1C19;
@@ -559,8 +573,8 @@ html.theme-dark .prayer-row { border-bottom-color: #2A2D34; }
 html.theme-dark .prayer-name { color: #EDEDF2; }
 html.theme-dark .prayer-time { color: #F26A55; }
 html.theme-dark .hijri-month { color: #E2E2EA; }
-html.theme-dark .holiday-dot { background: #F26A55; }
-html.theme-dark .today .day-num::before { border-color: #F26A55; }
+html.theme-dark .dot-holiday { background: #F26A55; }
+html.theme-dark .dot-critical { background: #A8ACB6; }
 html.theme-dark .holiday-entry { color: #DCDCE4; }
 html.theme-dark .holiday-entry .hdot { background: #F26A55; }
 html.theme-dark .holiday-empty { color: #8F939D; }

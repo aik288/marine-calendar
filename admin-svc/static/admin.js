@@ -142,6 +142,27 @@
       url.textContent = sub.url;
       grow.appendChild(title);
       grow.appendChild(url);
+      var kind = document.createElement("select");
+      kind.className = "kind-select";
+      kind.appendChild(new Option("Event", "event"));
+      kind.appendChild(new Option("Critical event", "critical"));
+      kind.value = sub.critical ? "critical" : "event";
+      kind.addEventListener("change", function () {
+        var subs = ((state.config.google && state.config.google.subscriptions) || []).map(function (s) {
+          return {
+            id: s.id,
+            name: s.name,
+            url: s.url,
+            critical: s.id === sub.id ? kind.value === "critical" : !!s.critical
+          };
+        });
+        api("/api/admin/config", { method: "PUT", body: { google: { subscriptions: subs } } })
+          .then(function (res) {
+            state.config = res.config;
+            toast("Subscription type saved");
+          })
+          .catch(function (err) { toast(err.message, true); });
+      });
       var del = document.createElement("button");
       del.className = "del";
       del.textContent = "Remove";
@@ -155,6 +176,7 @@
           .catch(function (err) { toast(err.message, true); });
       });
       row.appendChild(grow);
+      row.appendChild(kind);
       row.appendChild(del);
       list.appendChild(row);
     });
@@ -178,8 +200,9 @@
       return;
     }
     var selected = (state.config.google && state.config.google.calendar_ids) || [];
+    var criticalIds = (state.config.google && state.config.google.critical_calendar_ids) || [];
     state.calendars.forEach(function (cal) {
-      var row = document.createElement("label");
+      var row = document.createElement("div");
       row.className = "list-item";
       var cb = document.createElement("input");
       cb.type = "checkbox";
@@ -198,9 +221,15 @@
       sub.textContent = cal.id;
       grow.appendChild(title);
       grow.appendChild(sub);
+      var kind = document.createElement("select");
+      kind.className = "kind-select";
+      kind.appendChild(new Option("Event", "event"));
+      kind.appendChild(new Option("Critical", "critical"));
+      kind.value = criticalIds.indexOf(cal.id) !== -1 ? "critical" : "event";
       row.appendChild(cb);
       row.appendChild(sw);
       row.appendChild(grow);
+      row.appendChild(kind);
       list.appendChild(row);
     });
   }
@@ -353,11 +382,20 @@
   $("save-calendars").addEventListener("click", function () {
     if (!state.calendars) { toast("Press \u201cLoad calendars\u201d first", true); return; }
     var ids = [];
-    var boxes = $("calendar-list").querySelectorAll("input[type=checkbox]");
-    for (var i = 0; i < boxes.length; i++) {
-      if (boxes[i].checked) ids.push(boxes[i].value);
+    var criticalIds = [];
+    var rows = $("calendar-list").querySelectorAll(".list-item");
+    for (var i = 0; i < rows.length; i++) {
+      var box = rows[i].querySelector("input[type=checkbox]");
+      var sel = rows[i].querySelector("select.kind-select");
+      if (box && box.checked) {
+        ids.push(box.value);
+        if (sel && sel.value === "critical") criticalIds.push(box.value);
+      }
     }
-    api("/api/admin/config", { method: "PUT", body: { google: { calendar_ids: ids } } })
+    api("/api/admin/config", {
+      method: "PUT",
+      body: { google: { calendar_ids: ids, critical_calendar_ids: criticalIds } }
+    })
       .then(function (res) {
         state.config = res.config;
         toast("Calendar selection saved");
@@ -369,11 +407,15 @@
     var name = $("sub-name").value.trim();
     var url = $("sub-url").value.trim();
     if (!url) { toast("Enter an ICS URL", true); return; }
-    api("/api/admin/subscriptions", { method: "POST", body: { name: name, url: url } })
+    api("/api/admin/subscriptions", {
+      method: "POST",
+      body: { name: name, url: url, critical: $("sub-kind").value === "critical" }
+    })
       .then(function (res) {
         state.config = res.config;
         $("sub-name").value = "";
         $("sub-url").value = "";
+        $("sub-kind").value = "event";
         renderSubs();
         toast("Subscription added");
       })

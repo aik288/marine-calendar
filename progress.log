@@ -37,7 +37,13 @@
   - Today: coral circle now drawn as an absolutely positioned pseudo-element behind the number, so the date/Hijri positions never shift.
   - Hijri month-start names: darker (`#55555F`) and bold (700) with slightly larger size; dark-mode variants included.
   - Layout: grid reduced 67vh→61vh and a 6vh holidays strip added between grid and footer (fixed heights, no layout jump); cell paddings tightened so 6-week months fit.
-- [ ] Rebuild `frontend-svc` (and `admin-svc` if not already rebuilt for night-mode settings) in Portainer (or `docker compose up -d --build frontend-svc admin-svc`) to apply UI/theme changes; configure admin (password, PUBLIC_BASE_URL, Google OAuth), test on tablet.
+- [x] Calendar dots + critical calendars + centered circle:
+  - Today circle is now a perfect circle (`border-radius: 50%`, `translate(-50%,-50%)` about the actual number box), so it is centred both ways and no longer overlaps the Hijri date.
+  - Date cells now use a centred `day-num` + dots stack: dots row sits centred under the two-digit number, and all cells reserve the same height (also fixed inline-block baseline gap with `line-height:0`).
+  - Three independent dots per day: coral `#E8503A` = public holiday, teal `#5BB8BD` = normal calendar event, grey `#9A9AA0` = critical event (all can appear together).
+  - Config: `google.critical_calendar_ids` for Google calendars; `critical: true` flag on ICS subscriptions. `calendar-svc` now returns `critical` on each event. Admin UI: Event/Critical selector per Google calendar and per subscription (plus new-subscription selector). Backward-compatible with existing config.
+  - Tested: calendar month with mixed normal + critical ICS events returns correct `critical` flags; admin add/toggle subscription critical, PUT calendar_ids/critical_calendar_ids; JS syntax OK.
+- [ ] Rebuild `frontend-svc`, `admin-svc` and `calendar-svc` in Portainer (or `docker compose up -d --build frontend-svc admin-svc calendar-svc`) to apply UI/theme/critical-event changes. (If `admin-svc` wasn't rebuilt since night-mode, this rebuild covers it.) (or `docker compose up -d --build frontend-svc admin-svc`) to apply UI/theme changes; configure admin (password, PUBLIC_BASE_URL, Google OAuth), test on tablet.
 
 ## Remaining / notes for next session
 

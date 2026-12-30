@@ -3,7 +3,7 @@
 A bilingual (Dhivehi / English) wall-calendar display for a **Huawei MediaPad T3 10 (AGS-W09)** tablet in portrait kiosk mode, backed by a small Docker stack you deploy with **Portainer**.
 
 - Recreates the printed "Marine Calendar" layout: coral month title + Thaana name (Faruma font) with the Gregorian year after it, live current-time clock + Hijri range in the header, Sunday-start grid, coral weekends, Hijri sub-dates (new Hijri month names darker/bolder), hand-drawn-style event boxes, a coral circle behind today's number, faded (45%) past days with a thin optional strike, and a hand-drawn-free CSS-only look (**no images**).
-- **Public holidays**: each holiday date gets a small coral dot in the grid; tapping the date opens its name in the popup; the month's holidays are listed below the grid (consecutive same-name holidays grouped into a date range, e.g. `09–15 Mar Ramadan Holiday`).
+- **Dots on dates** (centred in a row under the date, up to three per day): coral = public holiday, teal `#5BB8BD` = event, grey `#9A9AA0` = critical event. Public holidays also show their name in the day popup and are listed below the grid (consecutive same-name holidays grouped into a date range, e.g. `09–15 Mar Ramadan Holiday`).
 - Shows events from your **Google Calendar** (plus any ICS subscription calendars).
 - Shows **Maldives public holidays** from Google's "Holidays in Maldives" calendar.
 - **Prayer Times** sub-menu, scraped live from `fuvahmulah.gov.mv` (the source with correct local offsets).
@@ -87,9 +87,8 @@ Admin PC ──► admin-svc:2648 (direct)
 ## Admin UI (`http://<server-lan-ip>:2648/admin/`)
 
 - **Modules** — toggle Google Calendar, Prayer Times, Public Holidays.
-- **Google Calendar** — credentials, OAuth connect, calendar selection.
-  Note: calendars shared with you are available; the Google account's primary calendar id is `primary`.
-- **Subscription Calendars (ICS)** — add/remove public iCal URLs (they are fetched and expanded server-side, including recurring events).
+- **Google Calendar** — credentials, OAuth connect, calendar selection. Each selected calendar can be set to **Event** (teal dot) or **Critical** (grey dot).
+- **Subscription Calendars (ICS)** — add/remove public iCal URLs (they are fetched and expanded server-side, including recurring events). Each subscription is also marked **Event** (teal dot) or **Critical** (grey dot).
 - **Prayer Times** — preview/refresh the scraped times.
 - **Public Holidays** — URL and preview. Default (verified): `en.mv#holiday@group.v.calendar.google.com`
   (`https://calendar.google.com/calendar/ical/en.mv%23holiday@group.v.calendar.google.com/public/basic.ics`).
@@ -146,7 +145,7 @@ Serve `frontend-svc/` with any static server and proxy `/api/*`, `/health`, `/ad
 - `GET /health` — gateway liveness (`ok`).
 - `GET /api/config` — public: `{modules, display}` where `display` = `{time_24h, strike_passed_days, night_mode, night_start, night_end}`.
 - `GET /api/calendar/month?year=YYYY&month=M` —
-  `{year, month, today, warnings[], days: [{date, day, weekday(0=Sun), hijri:{day,month,year,month_name,month_start}, events:[{title,time,all_day,color,location}]}]}`
+  `{year, month, today, warnings[], days: [{date, day, weekday(0=Sun), hijri:{day,month,year,month_name,month_start}, events:[{title,time,all_day,color,location,critical}]}]}`
   Events are pre-expanded per day (multi-day and recurring handled). `warnings` may include `google_not_connected`, `google_auth_error`, `google_calendar_error:<id>`, `subscription_error:<name>`.
 - `GET /api/prayer/today[?refresh=1]` — `{source_date, gregorian, hijri, times:[{key,name,time}], stale, fetched_at}`.
 - `GET /api/holidays?year=YYYY[&refresh=1]` — `{year, holidays:{YYYY-MM-DD: name}, stale, fetched_at}`.

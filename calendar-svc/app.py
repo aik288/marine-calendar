@@ -49,7 +49,11 @@ PALETTE = ["#E8503A", "#5BB8BD", "#3A3A42", "#D98E04", "#7A5AA6", "#2F7D6D"]
 
 DEFAULT_CONFIG = {
     "modules": {"google_calendar": True, "prayer_times": True, "holidays": True},
-    "google": {"calendar_ids": ["primary"], "subscriptions": []},
+    "google": {
+        "calendar_ids": ["primary"],
+        "critical_calendar_ids": [],
+        "subscriptions": [],
+    },
     "holidays": {},
     "display": {"time_24h": True, "strike_passed_days": False},
 }
@@ -249,11 +253,17 @@ def distribute_event(
     color: str,
     location: str = "",
     time_24h: bool = True,
+    critical: bool = False,
 ) -> None:
     """Add an event occurrence to every day bucket it covers."""
     if not title:
         return
-    base = {"title": title, "color": color, "location": location or ""}
+    base = {
+        "title": title,
+        "color": color,
+        "location": location or "",
+        "critical": bool(critical),
+    }
 
     if isinstance(start, datetime):
         s_local = start.astimezone(TZ)
@@ -425,6 +435,9 @@ async def _add_google_events(days, first, last, cfg, warnings):
         except Exception:
             colors = {}
 
+        critical_ids = set(
+            c for c in (cfg["google"].get("critical_calendar_ids") or []) if isinstance(c, str)
+        )
         for idx, cal_id in enumerate(cal_ids):
             color = colors.get(cal_id) or PALETTE[idx % len(PALETTE)]
             try:
@@ -448,6 +461,7 @@ async def _add_google_events(days, first, last, cfg, warnings):
                     color=color,
                     location=loc,
                     time_24h=time_24h,
+                    critical=cal_id in critical_ids,
                 )
 
 
@@ -475,6 +489,7 @@ async def _add_subscription_events(days, first, last, cfg, warnings):
                 warnings.append(f"subscription_error:{name}")
                 continue
             color = PALETTE[(idx + 1) % len(PALETTE)]
+            critical = bool(sub.get("critical"))
             for comp in occurrences:
                 try:
                     s, e, title, loc = _parse_ics_component(comp)
@@ -488,6 +503,7 @@ async def _add_subscription_events(days, first, last, cfg, warnings):
                     color=color,
                     location=loc,
                     time_24h=time_24h,
+                    critical=critical,
                 )
 
 

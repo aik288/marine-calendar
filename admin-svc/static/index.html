@@ -48,6 +48,7 @@
         <code id="redirect-uri"></code>
       </div>
       <h3>Calendars to show</h3>
+      <p class="muted">Tick the calendars to show and pick their type: <b>Event</b> gets a teal dot on the tablet, <b>Critical</b> gets a grey dot.</p>
       <div id="calendar-list" class="list"><p class="muted">Connect Google and press &ldquo;Load calendars&rdquo;.</p></div>
       <div class="actions">
         <button class="btn" id="load-calendars">Load calendars</button>
@@ -62,6 +63,10 @@
       <div class="stack">
         <input id="sub-name" placeholder="Name (e.g. School events)">
         <input id="sub-url" placeholder="https://calendar.google.com/calendar/ical/.../public/basic.ics">
+        <select id="sub-kind">
+          <option value="event">Event (teal dot)</option>
+          <option value="critical">Critical event (grey dot)</option>
+        </select>
       </div>
       <div class="actions"><button class="btn primary" id="add-sub">Add subscription</button></div>
     </section>
