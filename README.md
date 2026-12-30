@@ -6,6 +6,7 @@ A bilingual (Dhivehi / English) wall-calendar display for a **Huawei MediaPad T3
 - Shows events from your **Google Calendar** (plus any ICS subscription calendars).
 - Shows **Maldives public holidays** from Google's "Holidays in Maldives" calendar.
 - **Prayer Times** sub-menu, scraped live from `fuvahmulah.gov.mv` (the source with correct local offsets).
+- **Automatic day/night theme**: light background during the day, dark mode at night, switched by the tablet's local clock (default 19:00–06:00; configurable in the admin UI).
 - Shows an on-screen notice when the server is unreachable or there is no internet.
 - Two host ports: **3862** for the tablet display (read-only) and **2648** for the admin UI / Google OAuth.
 - Touch controls: **swipe up/down** = next/previous month, **tap a day** = events popup with Back button, **Prayer Times** button = today's times.
@@ -91,9 +92,9 @@ Admin PC ──► admin-svc:2648 (direct)
 - **Prayer Times** — preview/refresh the scraped times.
 - **Public Holidays** — URL and preview. Default (verified): `en.mv#holiday@group.v.calendar.google.com`
   (`https://calendar.google.com/calendar/ical/en.mv%23holiday@group.v.calendar.google.com/public/basic.ics`).
-- **Display** — 24h clock, strike passed days.
+- **Display** — 24h clock, strike passed days, automatic night mode (on/off + night start / day start times in tablet local time).
 
-Changes are written to `/data/config.json`; the tablet picks up new monthly data on the next fetch (reload page or swipe). Module toggles apply on the next page load.
+Changes are written to `/data/config.json`; the tablet picks up new monthly data on the next fetch (reload page or swipe). Module toggles and display/theme settings apply on the next page load (theme switches automatically at the configured times every night/day while the page stays open).
 
 ## Tablet setup (Huawei MediaPad T3 10, AGS-W09)
 
@@ -142,7 +143,7 @@ Serve `frontend-svc/` with any static server and proxy `/api/*`, `/health`, `/ad
 ## API reference
 
 - `GET /health` — gateway liveness (`ok`).
-- `GET /api/config` — public: `{modules, display}`.
+- `GET /api/config` — public: `{modules, display}` where `display` = `{time_24h, strike_passed_days, night_mode, night_start, night_end}`.
 - `GET /api/calendar/month?year=YYYY&month=M` —
   `{year, month, today, warnings[], days: [{date, day, weekday(0=Sun), hijri:{day,month,year,month_name,month_start}, events:[{title,time,all_day,color,location}]}]}`
   Events are pre-expanded per day (multi-day and recurring handled). `warnings` may include `google_not_connected`, `google_auth_error`, `google_calendar_error:<id>`, `subscription_error:<name>`.

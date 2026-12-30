@@ -29,7 +29,8 @@
 - [x] Split host ports per request: **3862** = gateway (tablet UI + read APIs), **2648** = admin-svc direct (admin UI, admin API, Google OAuth callback). Gateway no longer proxies `/admin` or `/api/admin/*`; `PUBLIC_BASE_URL` now points at the admin port (`:2648`).
 - [x] Deployed by user via Portainer (tablet screenshots at 800×1280 confirmed calendar, day modal, prayer times working).
 - [x] Tablet UI fixes from user feedback: removed top-right donut/"Events / Holidays" legend and the coral burst logo; replaced header-right with a live clock (tablet local time, 24h or 12h per display config, minute-aligned updates) plus Hijri range; bundled and applied Faruma (`frontend-svc/fonts/faruma.ttf`) for Dhivehi month/weekday names; enlarged weekday Thaana labels.
-- [ ] Rebuild `frontend-svc` in Portainer (or `docker compose up -d --build frontend-svc`) to apply UI fixes; configure admin (password, PUBLIC_BASE_URL, Google OAuth), test on tablet.
+- [x] Automatic day/night theme: light mode during the day, dark mode at night. Driven by the tablet's local clock on each minute tick, with a night window (default 19:00–06:00, supports wrap-around) plus optional `night_mode` on/off. Dark palette for header, weekday bar, grid, hairlines, day states, event box/today circle, prayer button and both modals; event colors lightened automatically when dark at night. Configurable in admin Display section (`night_mode`, `night_start`, `night_end`); existing config files pick up the new defaults automatically. Verified admin config API/merge/public config + JS syntax.
+- [ ] Rebuild `frontend-svc` and `admin-svc` in Portainer (or `docker compose up -d --build frontend-svc admin-svc`) to apply UI/theme changes; configure admin (password, PUBLIC_BASE_URL, Google OAuth), test on tablet.
 
 ## Remaining / notes for next session
 
