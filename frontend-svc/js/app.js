@@ -65,6 +65,7 @@
     healthTimer: null,
     configPollTimer: null,
     dataPollTimer: null,
+    sseConn: null,
     modal: null,
     loadSeq: 0,
     suppressClickUntil: 0,
@@ -218,12 +219,45 @@
     }, 30000);
   }
 
+  function connectConfigSSE() {
+    if (state.sseConn) return;
+    var url = "/api/config/stream";
+    try {
+      var es = new EventSource(url);
+      state.sseConn = es;
+      es.onmessage = function (ev) {
+        try {
+          var msg = JSON.parse(ev.data);
+          if (msg.type === "config") {
+            var prev = state.config;
+            state.config = mergeConfig(msg.config);
+            storageSet("mc:config", state.config);
+            syncTheme();
+            applyModules();
+            render();
+            applyRemoteCommands(prev, state.config);
+          }
+        } catch (e) { /* ignore parse errors */ }
+      };
+      es.onerror = function () {
+        // Connection failed/closed - will retry via fallback poll
+        if (state.sseConn) {
+          state.sseConn.close();
+          state.sseConn = null;
+        }
+      };
+    } catch (e) {
+      // EventSource not supported - fall back to polling
+    }
+  }
+
   function scheduleConfigPoll() {
+    // SSE is primary; this is fallback only (every 60s)
     if (state.configPollTimer) clearInterval(state.configPollTimer);
     state.configPollTimer = setInterval(function () {
       if (document.visibilityState !== "visible") return;
-      loadConfig();
-    }, 30000);
+      if (!state.sseConn) loadConfig(); // only poll if SSE not connected
+    }, 60000);
   }
 
   function scheduleDataPoll() {
@@ -508,6 +542,7 @@
   }
 
   function loadConfig() {
+    if (state.sseConn) return Promise.resolve();
     return fetchJSON("/api/config", 6000).then(function (cfg) {
       var prev = state.config;
       state.config = mergeConfig(cfg);
@@ -1331,6 +1366,7 @@
       if (state.monthData && Date.now() - state.monthLoadedAt > 10 * 60 * 1000) {
         loadMonth(state.year, state.month);
       }
+      if (!state.sseConn) connectConfigSSE();
     });
   }
 
@@ -1346,7 +1382,7 @@
     applyModules();
     updateClock();
     scheduleClock();
-    loadConfig();
+    connectConfigSSE();
     loadMonth(null, null);
     checkHealth();
     scheduleHealth();

@@ -21,6 +21,7 @@ Exposes:
   GET  /admin/                            (static admin UI)
 """
 
+import asyncio
 import hashlib
 import hmac
 import json
@@ -33,7 +34,7 @@ from urllib.parse import quote, urlencode
 
 import httpx
 from fastapi import Body, Depends, FastAPI, HTTPException, Request, Response
-from fastapi.responses import RedirectResponse
+from fastapi.responses import RedirectResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 
 DATA_DIR = Path(os.environ.get("DATA_DIR", "/data"))
@@ -84,6 +85,58 @@ DEFAULT_CONFIG = {
         "jump_nonce": "",
     },
 }
+
+# --------------------------------------------------------------------------- SSE broadcast for tablet config push
+_config_subscribers: set[asyncio.Queue] = set()
+
+
+async def _config_broadcaster() -> None:
+    """Background task to keep SSE connections alive with heartbeats."""
+    while True:
+        await asyncio.sleep(30)
+        for q in list(_config_subscribers):
+            try:
+                q.put_nowait({"type": "heartbeat"})
+            except Exception:
+                _config_subscribers.discard(q)
+
+
+def _broadcast_config_change() -> None:
+    cfg = load_config()
+    payload = {"type": "config", "config": cfg}
+    for q in list(_config_subscribers):
+        try:
+            q.put_nowait(payload)
+        except Exception:
+            _config_subscribers.discard(q)
+
+
+@app.get("/api/config/stream")
+async def config_stream(request: Request):
+    """SSE endpoint — tablet connects here for instant config updates."""
+    q: asyncio.Queue = asyncio.Queue()
+    _config_subscribers.add(q)
+
+    async def event_gen():
+        try:
+            # Send current config immediately
+            yield f"data: {json.dumps({'type': 'config', 'config': load_config()})}\n\n"
+            while True:
+                if await request.is_disconnected():
+                    break
+                msg = await q.get()
+                yield f"data: {json.dumps(msg)}\n\n"
+        finally:
+            _config_subscribers.discard(q)
+
+    return StreamingResponse(event_gen(), media_type="text/event-stream")
+
+
+# Start heartbeat task
+@app.on_event("startup")
+async def _startup():
+    asyncio.create_task(_config_broadcaster())
+
 
 app = FastAPI(title="admin-svc")
 
@@ -343,6 +396,7 @@ async def put_admin_config(payload: dict = Body(...)):
         raise HTTPException(status_code=400, detail="invalid payload")
     cfg = _apply_config_patch(payload, load_config())
     save_config(cfg)
+    _broadcast_config_change()
     return {"ok": True, "config": cfg}
 
 

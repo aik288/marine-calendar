@@ -81,3 +81,4 @@
 - [x] Admin Display: added Theme override dropdown (Auto/Light/Dark).
 - [x] Admin Tablet control card: "Refresh tablet now" (sets `refresh_nonce`), "Jump to month" (sets `jump_month` + `jump_nonce`). Tablet picks up on next poll (~5 min) or reload. Nonce persisted to localStorage to avoid re-triggering.
 - [x] Config poll separated to every 30s (was tied to 5-min month poll); theme/refresh/jump commands now picked up within ~30s.
+- [x] **Instant admin → tablet push via SSE** (`/api/config/stream`): Server-Sent Events from admin-svc, proxied by gateway. Tablet connects on load, receives config changes immediately (theme override, refresh, jump month). Falls back to 60s polling if SSE unavailable. Gateway nginx configured with SSE-friendly settings (no buffering, long timeout). Rebuild `admin-svc`, `gateway`, `frontend-svc`.
