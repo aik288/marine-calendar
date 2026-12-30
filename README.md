@@ -8,7 +8,7 @@ A bilingual (Dhivehi / English) wall-calendar display for a **Huawei MediaPad T3
 - Shows **Maldives public holidays** from Google's "Holidays in Maldives" calendar.
 - Shows **MOE academic calendar** events (term holidays, exam days and key academic dates from `moe.gov.mv/en/academic-calendar`).
 - **Prayer Times** sub-menu, scraped live from `fuvahmulah.gov.mv` (the source with correct local offsets).
-- **Light-only theme** for now (automatic night/dark mode has been removed).
+- **Automatic day/night theme**: light background during the day, dark mode at night, switched by the tablet's local clock (default 19:00–06:00; configurable in the admin UI).
 - Shows an on-screen notice when the server is unreachable or there is no internet.
 - Two host ports: **3862** for the tablet display (read-only) and **2648** for the admin UI / Google OAuth.
 - Touch controls (touchscreen-optimised): **drag/swipe up or down** to follow your finger and switch months (springs back if the drag is short; a directional slide plays on release), **tap a day** = events popup with Back button, **Prayer Times** circular icon button = today's times, **hold the clock for 5 seconds** = refresh all data.
@@ -108,7 +108,7 @@ Admin PC ──► admin-svc:2648 (direct)
 - **Public Holidays** — URL and preview. Default (verified): `en.mv#holiday@group.v.calendar.google.com`
   (`https://calendar.google.com/calendar/ical/en.mv%23holiday@group.v.calendar.google.com/public/basic.ics`).
 - **MOE Academic Calendar** — preview the parsed MOE academic events (term holidays, exam days and key academic dates; public holidays and whole-term "School Days" spans are excluded because public holidays come from Google's holiday calendar and term spans would mark every school day).
-- **Display** — 24h clock, strike passed days.
+- **Display** — 24h clock, strike passed days, automatic night mode (on/off + night start / day start times in tablet local time).
 
 Changes are written to `/data/config.json`; the tablet picks up new monthly data on the next fetch (reload page or swipe). Module toggles and display settings apply on the next page load.
 
@@ -160,7 +160,7 @@ Serve `frontend-svc/` with any static server and proxy `/api/*`, `/health`, `/ad
 ## API reference
 
 - `GET /health` — gateway liveness (`ok`).
-- `GET /api/config` — public: `{modules, display}` where `display` = `{time_24h, strike_passed_days}`.
+- `GET /api/config` — public: `{modules, display}` where `display` = `{time_24h, strike_passed_days, night_mode, night_start, night_end}`.
 - `GET /api/calendar/month?year=YYYY&month=M` —
   `{year, month, today, warnings[], days: [{date, day, weekday(0=Sun), hijri:{day,month,year,month_name,month_start}, events:[{title,time,all_day,color,location,critical}]}]}`
   Events are pre-expanded per day (multi-day and recurring handled). `warnings` may include `google_not_connected`, `google_auth_error`, `google_calendar_error:<id>`, `subscription_error:<name>`. Month responses are served from `calendar-svc`'s in-memory cache (warmed for the current month and neighbours by a background poller every `CALENDAR_REFRESH_SECONDS`; a cache miss computes on demand and is then cached). The tablet also renders any cached month from `localStorage` immediately and refreshes it in the background.

@@ -110,6 +110,9 @@
     $("mod-moe").checked = !(cfg.modules && cfg.modules.moe_calendar === false);
     $("disp-24h").checked = !!(cfg.display && cfg.display.time_24h);
     $("disp-strike").checked = !!(cfg.display && cfg.display.strike_passed_days);
+    $("disp-night").checked = !(cfg.display && cfg.display.night_mode === false);
+    $("disp-night-start").value = (cfg.display && cfg.display.night_start) || "19:00";
+    $("disp-night-end").value = (cfg.display && cfg.display.night_end) || "06:00";
     $("holidays-url").value = (cfg.holidays && cfg.holidays.ics_url) || "";
     if (state.meta) $("redirect-uri").textContent = state.meta.redirect_uri;
     renderSubs();
@@ -499,7 +502,10 @@
       body: {
         display: {
           time_24h: $("disp-24h").checked,
-          strike_passed_days: $("disp-strike").checked
+          strike_passed_days: $("disp-strike").checked,
+          night_mode: $("disp-night").checked,
+          night_start: $("disp-night-start").value || "19:00",
+          night_end: $("disp-night-end").value || "06:00"
         }
       }
     }).then(function (res) {

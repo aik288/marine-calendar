@@ -610,3 +610,60 @@ body.month-snap-back .bottom-bar {
   font-size: 1.4vh;
   color: #E8503A;
 }
+
+/* ------------------------------------------------------------ dark mode (night) */
+html.theme-dark,
+html.theme-dark body {
+  background: #15171C;
+  color: #E9E9EF;
+}
+html.theme-dark .month-en,
+html.theme-dark .month-dv { color: #F26A55; }
+html.theme-dark .clock { color: #EDEDF2; }
+html.theme-dark .hijri-range { color: #8F939D; }
+html.theme-dark .weekdays { border-bottom-color: #2B2E36; }
+html.theme-dark .weekday .dv,
+html.theme-dark .weekday .en { color: #E4E4EA; }
+html.theme-dark .weekday.weekend .dv,
+html.theme-dark .weekday.weekend .en { color: #F26A55; }
+html.theme-dark .day-cell { border-bottom-color: #262A31; }
+html.theme-dark .day-num { color: #E9E9EF; }
+html.theme-dark .hijri { color: #8F939D; }
+html.theme-dark .weekend .day-num,
+html.theme-dark .weekend .hijri { color: #F26A55; }
+html.theme-dark .has-event .day-num { border-color: #DCDCE4; }
+html.theme-dark .today .day-num::before { border-color: #F26A55; }
+html.theme-dark .strike .day-num:after { background: #6E727C; }
+html.theme-dark .prayer-btn {
+  background: #2A1C19;
+  border-color: #5B3029;
+  color: #F26A55;
+  box-shadow: 0 0.5vh 1.4vh rgba(0, 0, 0, 0.35);
+}
+html.theme-dark .prayer-btn:active { background: #3A241F; }
+html.theme-dark .modal-backdrop { background: rgba(0, 0, 0, 0.62); }
+html.theme-dark .modal-card {
+  background: #1C1F25;
+  box-shadow: 0 2vh 5vh rgba(0, 0, 0, 0.55);
+}
+html.theme-dark .modal-head { border-bottom-color: #2B2E36; }
+html.theme-dark .modal-date { color: #F0F0F4; }
+html.theme-dark .modal-hijri { color: #8F939D; }
+html.theme-dark .modal-empty { color: #8F939D; }
+html.theme-dark .modal-holiday {
+  background: rgba(232, 80, 58, 0.18);
+  color: #FF7D69;
+}
+html.theme-dark .event-item { border-bottom-color: #2A2D34; }
+html.theme-dark .event-time { color: #A2A6B0; }
+html.theme-dark .event-title { color: #EDEDF2; }
+html.theme-dark .event-loc { color: #8B8F99; }
+html.theme-dark .prayer-row { border-bottom-color: #2A2D34; }
+html.theme-dark .prayer-name { color: #EDEDF2; }
+html.theme-dark .prayer-time { color: #F26A55; }
+html.theme-dark .hijri-month { color: #E2E2EA; }
+html.theme-dark .dot-holiday { background: #F26A55; }
+html.theme-dark .dot-critical { background: #A8ACB6; }
+html.theme-dark .dot-moe { background: #ADE39A; }
+html.theme-dark .holiday-entry { color: #DCDCE4; }
+html.theme-dark .holiday-empty { color: #8F939D; }
