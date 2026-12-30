@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Marine Calendar · Admin</title>
+<link rel="stylesheet" href="/admin/admin.css">
+</head>
+<body>
+<div id="login-view" class="login-wrap hidden">
+  <form id="login-form" class="card login-card" autocomplete="off">
+    <h1>Marine Calendar</h1>
+    <p class="muted">Admin sign in</p>
+    <input type="password" id="login-password" placeholder="Admin password" autocomplete="current-password" required>
+    <button type="submit" class="btn primary">Sign in</button>
+    <p id="login-error" class="error"></p>
+  </form>
+</div>
+
+<div id="app-view" class="hidden">
+  <header class="topbar">
+    <div class="brand"><h1>Marine Calendar</h1><span class="muted">Admin</span></div>
+    <button id="logout-btn" class="btn ghost">Log out</button>
+  </header>
+
+  <div id="toast" class="toast hidden"></div>
+
+  <main class="grid">
+    <section class="card">
+      <h2>Modules</h2>
+      <label class="toggle"><input type="checkbox" id="mod-calendar"><span><b>Google Calendar</b><small>Show events from selected Google calendars and ICS subscriptions.</small></span></label>
+      <label class="toggle"><input type="checkbox" id="mod-prayer"><span><b>Prayer Times</b><small>Adds the Prayer Times button on the tablet.</small></span></label>
+      <label class="toggle"><input type="checkbox" id="mod-holidays"><span><b>Public Holidays</b><small>Show Maldives holiday names in the calendar.</small></span></label>
+      <div class="actions"><button class="btn primary" id="save-modules">Save modules</button></div>
+    </section>
+
+    <section class="card">
+      <h2>Google Calendar</h2>
+      <p>Status: <span id="google-status" class="badge">…</span></p>
+      <label>Client ID<input id="g-client-id" autocomplete="off" placeholder="xxxx.apps.googleusercontent.com"></label>
+      <label>Client Secret<input id="g-client-secret" type="password" autocomplete="off" placeholder="Leave blank to keep saved secret"></label>
+      <div class="actions">
+        <button class="btn primary" id="save-creds">Save credentials</button>
+        <a class="btn" id="connect-link" href="/api/admin/oauth/start">Connect Google account</a>
+      </div>
+      <div class="hint">
+        Authorized redirect URI (Google Cloud &rarr; Credentials &rarr; OAuth client &rarr; Authorized redirect URIs):<br>
+        <code id="redirect-uri"></code>
+      </div>
+      <h3>Calendars to show</h3>
+      <div id="calendar-list" class="list"><p class="muted">Connect Google and press &ldquo;Load calendars&rdquo;.</p></div>
+      <div class="actions">
+        <button class="btn" id="load-calendars">Load calendars</button>
+        <button class="btn primary" id="save-calendars">Save selection</button>
+      </div>
+    </section>
+
+    <section class="card">
+      <h2>Subscription Calendars (ICS)</h2>
+      <p class="muted">Public iCal URLs. These are fetched by calendar-svc and merged into the month view.</p>
+      <div id="subs-list" class="list"></div>
+      <div class="stack">
+        <input id="sub-name" placeholder="Name (e.g. School events)">
+        <input id="sub-url" placeholder="https://calendar.google.com/calendar/ical/.../public/basic.ics">
+      </div>
+      <div class="actions"><button class="btn primary" id="add-sub">Add subscription</button></div>
+    </section>
+
+    <section class="card">
+      <h2>Prayer Times</h2>
+      <p class="muted">Scraped from fuvahmulah.gov.mv (Maldives local times).</p>
+      <div id="prayer-preview" class="preview"><p class="muted">Loading…</p></div>
+      <div class="actions"><button class="btn" id="refresh-prayer">Refresh prayer times</button></div>
+    </section>
+
+    <section class="card">
+      <h2>Public Holidays</h2>
+      <label>ICS URL<input id="holidays-url" autocomplete="off"></label>
+      <div class="actions">
+        <button class="btn primary" id="save-holidays">Save URL</button>
+        <button class="btn" id="refresh-holidays">Preview holidays</button>
+      </div>
+      <div id="holidays-preview" class="preview"><p class="muted">Press &ldquo;Preview holidays&rdquo;.</p></div>
+    </section>
+
+    <section class="card">
+      <h2>Display</h2>
+      <label class="toggle"><input type="checkbox" id="disp-24h"><span><b>24-hour times</b><small>Use a 24h clock in event details.</small></span></label>
+      <label class="toggle"><input type="checkbox" id="disp-strike"><span><b>Strike passed days</b><small>Draw a pen strike through past dates.</small></span></label>
+      <div class="actions"><button class="btn primary" id="save-display">Save display</button></div>
+    </section>
+  </main>
+</div>
+
+<script src="/admin/admin.js"></script>
+</body>
+</html>

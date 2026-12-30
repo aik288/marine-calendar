@@ -1,0 +1,473 @@
+/* Marine Calendar — tablet UI. Designed for 800x1280 portrait (Huawei MediaPad T3 10).
+   Old-WebView friendly: no CSS grid, no flex gap, no clamp(), no backdrop-filter. */
+
+@font-face {
+  font-family: "Quicksand";
+  src: url("/fonts/quicksand-500.woff2") format("woff2");
+  font-weight: 500;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: "Quicksand";
+  src: url("/fonts/quicksand-600.woff2") format("woff2");
+  font-weight: 600;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: "Quicksand";
+  src: url("/fonts/quicksand-700.woff2") format("woff2");
+  font-weight: 700;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: "Noto Sans Thaana";
+  src: url("/fonts/noto-sans-thaana-400.woff2") format("woff2");
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: "Noto Sans Thaana";
+  src: url("/fonts/noto-sans-thaana-600.woff2") format("woff2");
+  font-weight: 600;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: "Noto Naskh Arabic";
+  src: url("/fonts/noto-naskh-arabic-400.woff2") format("woff2");
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+
+* { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+html, body {
+  margin: 0;
+  padding: 0;
+  height: 100%;
+  background: #ffffff;
+  color: #3A3A42;
+  font-family: "Quicksand", "Trebuchet MS", "Segoe UI", sans-serif;
+  font-weight: 500;
+  overflow: hidden;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-font-smoothing: antialiased;
+}
+h1 { margin: 0; }
+button { font-family: inherit; }
+.hidden { display: none !important; }
+
+/* ------------------------------------------------------------ offline banner */
+.offline-banner {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: 50;
+  background: #E8503A;
+  color: #ffffff;
+  text-align: center;
+  font-size: 1.7vh;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  padding: 0.9vh 2vw;
+}
+
+/* ------------------------------------------------------------ header */
+.cal-header {
+  position: relative;
+  height: 17vh;
+  padding: 3.4vh 4vw 0 5vw;
+}
+.title-block { position: absolute; left: 5vw; top: 3.8vh; }
+.month-en {
+  font-size: 5vh;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  line-height: 1;
+  color: #E8503A;
+}
+.month-dv {
+  margin-top: 1.1vh;
+  font-family: "Noto Sans Thaana", "Noto Naskh Arabic", sans-serif;
+  font-size: 2.7vh;
+  font-weight: 600;
+  line-height: 1.35;
+  color: #E8503A;
+}
+.header-right {
+  position: absolute;
+  right: 14vw;
+  top: 3.2vh;
+  text-align: right;
+}
+.legend {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+}
+.donut {
+  width: 4.8vh;
+  height: 4.8vh;
+  margin-right: 1vw;
+}
+.legend-items {
+  display: flex;
+  flex-direction: column;
+  text-align: left;
+  font-size: 1.05vh;
+  font-weight: 600;
+  color: #3A3A42;
+  line-height: 1.55;
+}
+.dot {
+  display: inline-block;
+  width: 0.75vh;
+  height: 0.75vh;
+  border-radius: 50%;
+  margin-right: 0.6vw;
+  vertical-align: middle;
+}
+.dot.teal { background: #5BB8BD; }
+.dot.coral { background: #E8503A; }
+.hijri-range {
+  margin-top: 1.5vh;
+  font-family: "Noto Naskh Arabic", "Noto Sans Arabic", serif;
+  font-size: 1.6vh;
+  color: #9A9AA0;
+  line-height: 1.3;
+}
+.logo {
+  position: absolute;
+  right: 4vw;
+  top: 3vh;
+  width: 7.6vh;
+  height: 7.6vh;
+  color: #E8503A;
+}
+.logo svg { width: 100%; height: 100%; display: block; }
+
+/* ------------------------------------------------------------ weekdays */
+.weekdays {
+  display: table;
+  table-layout: fixed;
+  width: 100%;
+  height: 6.4vh;
+  border-bottom: 1px solid #DDDDE2;
+  padding: 0 1.2vw;
+}
+.weekday {
+  display: table-cell;
+  width: 14.2857%;
+  text-align: center;
+  vertical-align: middle;
+}
+.weekday .dv {
+  display: block;
+  font-family: "Noto Sans Thaana", "Noto Naskh Arabic", sans-serif;
+  font-size: 1.5vh;
+  font-weight: 400;
+  color: #3A3A42;
+  line-height: 1.45;
+}
+.weekday .en {
+  display: block;
+  font-size: 1.15vh;
+  font-weight: 700;
+  letter-spacing: 0.09em;
+  color: #3A3A42;
+  line-height: 1.2;
+}
+.weekday.weekend .dv,
+.weekday.weekend .en { color: #E8503A; }
+
+/* ------------------------------------------------------------ date grid */
+.grid {
+  display: table;
+  table-layout: fixed;
+  width: 100%;
+  height: 67vh;
+  border-collapse: collapse;
+  padding: 0 0.6vw;
+}
+.week-row { display: table-row; }
+.day-cell {
+  display: table-cell;
+  width: 14.2857%;
+  vertical-align: top;
+  border-bottom: 1px solid #ECECEF;
+  padding: 1.1vh 0.7vw 0.4vh 1.1vw;
+  overflow: hidden;
+  cursor: pointer;
+}
+.day-cell.empty { cursor: default; }
+
+.day-note {
+  height: 1.85vh;
+  font-size: 1.1vh;
+  font-weight: 600;
+  line-height: 1.7vh;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: #5BB8BD;
+}
+.day-main {
+  display: flex;
+  align-items: flex-start;
+  margin-top: 0.15vh;
+}
+.day-num {
+  display: inline-block;
+  font-size: 3.7vh;
+  font-weight: 500;
+  line-height: 1.15;
+  color: #3A3A42;
+  padding: 0.15vh 0.35vw;
+  flex: none;
+}
+.day-label {
+  margin-left: 0.45vw;
+  margin-top: 0.35vh;
+  font-size: 0.98vh;
+  font-weight: 700;
+  line-height: 1.2;
+  color: #E8503A;
+  overflow-wrap: break-word;
+  word-wrap: break-word;
+  max-height: 3.7em;
+  overflow: hidden;
+}
+.hijri {
+  margin-top: 0.25vh;
+  font-family: "Noto Naskh Arabic", "Noto Sans Arabic", serif;
+  font-size: 1.9vh;
+  line-height: 1.25;
+  color: #9A9AA0;
+  white-space: nowrap;
+  overflow: hidden;
+}
+.hijri-month { font-size: 1.55vh; }
+
+/* weekend */
+.weekend .day-num { color: #E8503A; }
+.weekend .hijri { color: #E8503A; }
+
+/* event day: hand-drawn box around the date */
+.has-event .day-num {
+  border: 0.24vh solid #3A3A42;
+  border-radius: 8px 11px 7px 12px;
+  padding: 0.1vh 0.4vw 0.15vh;
+  transform: rotate(-1.6deg);
+}
+
+/* today: loose coral hand-drawn circle */
+.today .day-num {
+  border: 0.34vh solid #E8503A;
+  border-radius: 50%;
+  padding: 0.25vh 0.8vw 0.3vh;
+  transform: rotate(-3deg);
+}
+
+/* strike passed days (optional) */
+.strike .day-num { position: relative; }
+.strike .day-num:after {
+  content: "";
+  position: absolute;
+  left: 0.3vw;
+  right: 0.3vw;
+  top: 52%;
+  height: 0.22vh;
+  background: #9A9AA0;
+  transform: rotate(-14deg);
+  border-radius: 2px;
+}
+
+/* ------------------------------------------------------------ footer */
+.cal-footer {
+  height: 7.2vh;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.prayer-btn {
+  display: inline-flex;
+  align-items: center;
+  border: 1px solid #F0C7C0;
+  background: #FFF6F4;
+  color: #E8503A;
+  border-radius: 999px;
+  padding: 1vh 4vw;
+  font-size: 1.8vh;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  cursor: pointer;
+}
+.prayer-btn svg {
+  width: 2.3vh;
+  height: 2.3vh;
+  margin-right: 1.6vw;
+}
+.prayer-btn:active { background: #FCE7E3; }
+
+/* ------------------------------------------------------------ modals */
+.modal {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 40;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.modal-backdrop {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  background: rgba(58, 58, 66, 0.48);
+}
+.modal-card {
+  position: relative;
+  z-index: 2;
+  width: 84vw;
+  max-height: 80vh;
+  background: #ffffff;
+  border-radius: 4vh;
+  padding: 3.4vh 5vw 3vh;
+  box-shadow: 0 2vh 5vh rgba(0, 0, 0, 0.25);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.modal-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  border-bottom: 1px solid #ECECEF;
+  padding-bottom: 1.6vh;
+  flex: none;
+}
+.modal-titles { flex: 1; padding-right: 2vw; }
+.modal-date {
+  font-size: 2.5vh;
+  font-weight: 700;
+  color: #3A3A42;
+  line-height: 1.25;
+}
+.modal-hijri {
+  margin-top: 0.7vh;
+  font-family: "Noto Naskh Arabic", "Noto Sans Arabic", serif;
+  font-size: 2.1vh;
+  color: #9A9AA0;
+  line-height: 1.3;
+}
+.modal-close {
+  flex: none;
+  border: none;
+  background: #E8503A;
+  color: #ffffff;
+  font-size: 1.7vh;
+  font-weight: 700;
+  border-radius: 999px;
+  padding: 1.1vh 3vw;
+  cursor: pointer;
+}
+.modal-close:active { background: #cf4531; }
+.modal-body {
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  padding-top: 1.6vh;
+}
+.modal-empty {
+  text-align: center;
+  color: #9A9AA0;
+  font-size: 1.9vh;
+  padding: 3vh 0 2vh;
+}
+.modal-holiday {
+  display: inline-block;
+  margin-bottom: 1.2vh;
+  padding: 0.35vh 2vw;
+  border-radius: 999px;
+  background: #FFF0ED;
+  color: #E8503A;
+  font-size: 1.45vh;
+  font-weight: 700;
+}
+
+.event-item {
+  display: flex;
+  align-items: flex-start;
+  padding: 1.1vh 0;
+  border-bottom: 1px solid #F1F1F4;
+}
+.event-item:last-child { border-bottom: none; }
+.event-bar {
+  flex: none;
+  width: 0.7vh;
+  align-self: stretch;
+  border-radius: 4px;
+  margin-right: 2.2vw;
+  background: #5BB8BD;
+}
+.event-time {
+  flex: none;
+  width: 15vw;
+  font-size: 1.65vh;
+  font-weight: 700;
+  color: #7C7C86;
+  padding-top: 0.25vh;
+  line-height: 1.35;
+}
+.event-body { flex: 1; min-width: 0; }
+.event-title {
+  font-size: 2.05vh;
+  font-weight: 600;
+  color: #3A3A42;
+  line-height: 1.3;
+  overflow-wrap: break-word;
+  word-wrap: break-word;
+}
+.event-loc {
+  margin-top: 0.3vh;
+  font-size: 1.45vh;
+  color: #9A9AA0;
+  line-height: 1.3;
+  overflow-wrap: break-word;
+  word-wrap: break-word;
+}
+
+/* prayer list */
+.prayer-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 1.35vh 0;
+  border-bottom: 1px solid #F1F1F4;
+}
+.prayer-row:last-child { border-bottom: none; }
+.prayer-name {
+  font-size: 2.2vh;
+  font-weight: 600;
+  color: #3A3A42;
+}
+.prayer-time {
+  font-size: 2.6vh;
+  font-weight: 700;
+  color: #E8503A;
+  letter-spacing: 0.02em;
+}
+.prayer-stale {
+  margin-top: 1vh;
+  font-size: 1.4vh;
+  color: #E8503A;
+}

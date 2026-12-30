@@ -1,0 +1,670 @@
+(function () {
+  "use strict";
+
+  var MONTHS_EN = [
+    "JANUARY", "FEBRUARY", "MARCH", "APRIL", "MAY", "JUNE",
+    "JULY", "AUGUST", "SEPTEMBER", "OCTOBER", "NOVEMBER", "DECEMBER"
+  ];
+  var MONTHS_EN_TITLE = [
+    "January", "February", "March", "April", "May", "June",
+    "July", "August", "September", "October", "November", "December"
+  ];
+  var MONTHS_DV = [
+    "ޖެނުއަރީ", "ފެބްރުއަރީ", "މާރިޗު", "އޭޕްރީލް", "މޭ", "ޖޫން",
+    "ޖުލައި", "އޯގަސްޓް", "ސެޕްޓެމްބަރު", "އޮކްޓޯބަރު", "ނޮވެމްބަރު", "ޑިސެމްބަރު"
+  ];
+  var WEEKDAYS = [
+    { dv: "އާދީއްތަ", en: "SUNDAY", full: "Sunday" },
+    { dv: "ހޯމަ", en: "MONDAY", full: "Monday" },
+    { dv: "އަންގާރަ", en: "TUESDAY", full: "Tuesday" },
+    { dv: "ބުދަ", en: "WEDNESDAY", full: "Wednesday" },
+    { dv: "ބުރާސްފަތި", en: "THURSDAY", full: "Thursday" },
+    { dv: "ހުކުރު", en: "FRIDAY", full: "Friday" },
+    { dv: "ހޮނިހިރު", en: "SATURDAY", full: "Saturday" }
+  ];
+  var HIJRI_MONTHS_AR = [
+    "محرم", "صفر", "ربيع الأول", "ربيع الآخر", "جمادى الأولى", "جمادى الآخرة",
+    "رجب", "شعبان", "رمضان", "شوال", "ذو القعدة", "ذو الحجة"
+  ];
+  var ARABIC_DIGITS = ["٠", "١", "٢", "٣", "٤", "٥", "٦", "٧", "٨", "٩"];
+
+  function defaultConfig() {
+    return {
+      modules: { google_calendar: true, prayer_times: true, holidays: true },
+      display: { time_24h: true, strike_passed_days: false }
+    };
+  }
+
+  var state = {
+    config: defaultConfig(),
+    year: null,
+    month: null,
+    monthData: null,
+    monthLoadedAt: 0,
+    holidays: {},
+    holidayYear: null,
+    today: null,
+    healthTimer: null,
+    modal: null,
+    loadSeq: 0,
+    suppressClickUntil: 0
+  };
+
+  function $(id) { return document.getElementById(id); }
+
+  function show(el, visible) {
+    if (!el) return;
+    if (visible) el.classList.remove("hidden");
+    else el.classList.add("hidden");
+  }
+
+  function pad2(n) { return n < 10 ? "0" + n : "" + n; }
+
+  function toArabicDigits(value) {
+    return String(value).replace(/[0-9]/g, function (d) { return ARABIC_DIGITS[+d]; });
+  }
+
+  function isoLocal(dt) {
+    return dt.getFullYear() + "-" + pad2(dt.getMonth() + 1) + "-" + pad2(dt.getDate());
+  }
+
+  function storageGet(key) {
+    try {
+      var raw = localStorage.getItem(key);
+      return raw ? JSON.parse(raw) : null;
+    } catch (e) { return null; }
+  }
+
+  function storageSet(key, value) {
+    try { localStorage.setItem(key, JSON.stringify(value)); } catch (e) { /* ignore */ }
+  }
+
+  function mergeConfig(cfg) {
+    var out = defaultConfig();
+    if (cfg && cfg.modules) {
+      out.modules.google_calendar = cfg.modules.google_calendar !== false;
+      out.modules.prayer_times = cfg.modules.prayer_times !== false;
+      out.modules.holidays = cfg.modules.holidays !== false;
+    }
+    if (cfg && cfg.display) {
+      out.display.time_24h = cfg.display.time_24h !== false;
+      out.display.strike_passed_days = cfg.display.strike_passed_days === true;
+    }
+    return out;
+  }
+
+  function fetchJSON(url, timeoutMs) {
+    timeoutMs = timeoutMs || 8000;
+    return new Promise(function (resolve, reject) {
+      var done = false;
+      var timer = setTimeout(function () {
+        if (!done) { done = true; reject(new Error("timeout")); }
+      }, timeoutMs);
+      fetch(url, { credentials: "same-origin" }).then(function (resp) {
+        if (!resp.ok) throw new Error("HTTP " + resp.status);
+        return resp.json();
+      }).then(function (data) {
+        if (done) return;
+        done = true;
+        clearTimeout(timer);
+        resolve(data);
+      }).catch(function (err) {
+        if (done) return;
+        done = true;
+        clearTimeout(timer);
+        reject(err);
+      });
+    });
+  }
+
+  function fetchOk(url, timeoutMs) {
+    return new Promise(function (resolve, reject) {
+      var done = false;
+      var timer = setTimeout(function () {
+        if (!done) { done = true; reject(new Error("timeout")); }
+      }, timeoutMs);
+      fetch(url, { credentials: "same-origin" }).then(function (resp) {
+        if (done) return;
+        done = true;
+        clearTimeout(timer);
+        resolve(resp.ok);
+      }).catch(function (err) {
+        if (done) return;
+        done = true;
+        clearTimeout(timer);
+        reject(err);
+      });
+    });
+  }
+
+  function closestClass(el, cls) {
+    while (el && el !== document) {
+      if (el.classList && el.classList.contains(cls)) return el;
+      el = el.parentNode;
+    }
+    return null;
+  }
+
+  // ------------------------------------------------------------ offline banner
+
+  function setBanner(message) {
+    var el = $("offline-banner");
+    if (message) {
+      el.textContent = message;
+      show(el, true);
+    } else {
+      show(el, false);
+    }
+  }
+
+  function checkHealth() {
+    if (navigator.onLine === false) {
+      setBanner("No internet connection");
+      return Promise.resolve(false);
+    }
+    return fetchOk("/health", 5000).then(function (ok) {
+      if (ok) setBanner(null);
+      else setBanner("Server unreachable — showing saved calendar");
+      return ok;
+    }).catch(function () {
+      setBanner("Server unreachable — showing saved calendar");
+      return false;
+    });
+  }
+
+  function scheduleHealth() {
+    if (state.healthTimer) clearInterval(state.healthTimer);
+    state.healthTimer = setInterval(function () {
+      if (document.visibilityState === "visible") checkHealth();
+    }, 30000);
+  }
+
+  // ------------------------------------------------------------ weekdays
+
+  function buildWeekdays() {
+    var nav = $("weekdays");
+    nav.innerHTML = "";
+    WEEKDAYS.forEach(function (w, idx) {
+      var cell = document.createElement("div");
+      cell.className = "weekday" + (idx === 5 || idx === 6 ? " weekend" : "");
+      var dv = document.createElement("span");
+      dv.className = "dv";
+      dv.setAttribute("lang", "dv");
+      dv.setAttribute("dir", "rtl");
+      dv.textContent = w.dv;
+      var en = document.createElement("span");
+      en.className = "en";
+      en.textContent = w.en;
+      cell.appendChild(dv);
+      cell.appendChild(en);
+      nav.appendChild(cell);
+    });
+  }
+
+  // ------------------------------------------------------------ data loading
+
+  function applyMonthData(data) {
+    state.year = data.year;
+    state.month = data.month;
+    state.monthData = data;
+    state.monthLoadedAt = Date.now();
+    if (data.today) {
+      state.today = data.today;
+      storageSet("mc:today", data.today);
+    }
+    if (state.holidayYear !== data.year) {
+      state.holidays = {};
+      state.holidayYear = null;
+    }
+    storageSet("mc:month:" + data.year + "-" + pad2(data.month), data);
+  }
+
+  function buildFallbackMonth(year, month) {
+    var count = new Date(year, month, 0).getDate();
+    var days = [];
+    var todayLocal = isoLocal(new Date());
+    for (var d = 1; d <= count; d++) {
+      var dt = new Date(year, month - 1, d);
+      days.push({ date: isoLocal(dt), day: d, weekday: dt.getDay(), hijri: null, events: [] });
+    }
+    applyMonthData({
+      year: year,
+      month: month,
+      today: state.today || todayLocal,
+      days: days,
+      warnings: ["offline"]
+    });
+  }
+
+  function loadMonth(year, month) {
+    var url = "/api/calendar/month";
+    if (year && month) url += "?year=" + year + "&month=" + month;
+    var seq = ++state.loadSeq;
+    return fetchJSON(url, 10000).then(function (data) {
+      if (seq !== state.loadSeq) return data;
+      applyMonthData(data);
+      if (navigator.onLine !== false) setBanner(null);
+      loadHolidays(data.year);
+      render();
+      return data;
+    }).catch(function () {
+      if (seq !== state.loadSeq) return;
+      var now = new Date();
+      var y = year || now.getFullYear();
+      var m = month || (now.getMonth() + 1);
+      var cached = storageGet("mc:month:" + y + "-" + pad2(m));
+      if (cached && cached.days) {
+        applyMonthData(cached);
+        var hc = storageGet("mc:holidays:" + y);
+        if (hc && hc.holidays) {
+          state.holidays = hc.holidays;
+          state.holidayYear = y;
+        }
+        render();
+      } else if (!state.monthData) {
+        buildFallbackMonth(y, m);
+        render();
+      }
+      checkHealth();
+    });
+  }
+
+  function loadConfig() {
+    return fetchJSON("/api/config", 6000).then(function (cfg) {
+      state.config = mergeConfig(cfg);
+      storageSet("mc:config", state.config);
+      applyModules();
+      render();
+      return state.config;
+    }).catch(function () {
+      var cached = storageGet("mc:config");
+      if (cached) {
+        state.config = mergeConfig(cached);
+        applyModules();
+        render();
+      }
+    });
+  }
+
+  function loadHolidays(year) {
+    if (!state.config.modules.holidays) {
+      state.holidays = {};
+      state.holidayYear = year;
+      return;
+    }
+    if (state.holidayYear === year && Object.keys(state.holidays).length) return;
+    fetchJSON("/api/holidays?year=" + year, 8000).then(function (data) {
+      if (state.year !== year) return;
+      state.holidays = (data && data.holidays) || {};
+      state.holidayYear = year;
+      storageSet("mc:holidays:" + year, { holidays: state.holidays });
+      render();
+    }).catch(function () {
+      if (state.year !== year) return;
+      var cached = storageGet("mc:holidays:" + year);
+      if (cached && cached.holidays) {
+        state.holidays = cached.holidays;
+        state.holidayYear = year;
+        render();
+      }
+    });
+  }
+
+  function changeMonth(delta) {
+    if (!state.year || !state.month) return;
+    var y = state.year;
+    var m = state.month + delta;
+    if (m < 1) { m = 12; y--; }
+    if (m > 12) { m = 1; y++; }
+    loadMonth(y, m);
+  }
+
+  // ------------------------------------------------------------ rendering
+
+  function applyModules() {
+    var mods = state.config.modules;
+    var btn = $("prayer-btn");
+    if (mods.prayer_times) {
+      show(btn, true);
+    } else {
+      show(btn, false);
+      if (state.modal === "prayer") closeAllModals();
+    }
+  }
+
+  function render() {
+    if (!state.monthData) return;
+    var data = state.monthData;
+    $("month-en").textContent = MONTHS_EN[data.month - 1];
+    $("month-dv").textContent = MONTHS_DV[data.month - 1];
+
+    var days = data.days || [];
+    if (days.length) {
+      var firstH = days[0].hijri;
+      var lastH = days[days.length - 1].hijri;
+      if (firstH && lastH) {
+        var range;
+        if (firstH.month === lastH.month && firstH.year === lastH.year) {
+          range = HIJRI_MONTHS_AR[firstH.month - 1] + " " + toArabicDigits(firstH.year);
+        } else if (firstH.year === lastH.year) {
+          range = HIJRI_MONTHS_AR[firstH.month - 1] + " – " + HIJRI_MONTHS_AR[lastH.month - 1] + " " + toArabicDigits(lastH.year);
+        } else {
+          range = HIJRI_MONTHS_AR[firstH.month - 1] + " " + toArabicDigits(firstH.year) + " – " +
+            HIJRI_MONTHS_AR[lastH.month - 1] + " " + toArabicDigits(lastH.year);
+        }
+        $("hijri-range").textContent = range;
+      } else {
+        $("hijri-range").textContent = "";
+      }
+    }
+
+    renderGrid(data);
+    applyModules();
+  }
+
+  function renderGrid(data) {
+    var grid = $("grid");
+    grid.innerHTML = "";
+    var days = data.days || [];
+    if (!days.length) return;
+
+    var cells = [];
+    var i;
+    var lead = days[0].weekday;
+    for (i = 0; i < lead; i++) cells.push(null);
+    for (i = 0; i < days.length; i++) cells.push(days[i]);
+    while (cells.length % 7 !== 0) cells.push(null);
+
+    var holidays = state.config.modules.holidays ? state.holidays : {};
+    var strikeOn = state.config.display.strike_passed_days === true;
+
+    for (var r = 0; r < cells.length / 7; r++) {
+      var row = document.createElement("div");
+      row.className = "week-row";
+      for (var c = 0; c < 7; c++) {
+        var day = cells[r * 7 + c];
+        var cell = document.createElement("div");
+        cell.className = "day-cell";
+        if (!day) {
+          cell.className += " empty";
+          row.appendChild(cell);
+          continue;
+        }
+        var weekend = day.weekday === 5 || day.weekday === 6;
+        if (weekend) cell.className += " weekend";
+        if (state.today && day.date === state.today) cell.className += " today";
+        if (state.today && day.date < state.today) cell.className += " passed";
+        if (strikeOn && state.today && day.date < state.today) cell.className += " strike";
+
+        var holidayName = holidays[day.date] || "";
+        if (holidayName) cell.className += " has-holiday";
+        var events = day.events || [];
+        if (events.length) cell.className += " has-event";
+        cell.setAttribute("data-date", day.date);
+
+        var note = document.createElement("div");
+        note.className = "day-note";
+        if (events.length) {
+          note.textContent = events[0].title + (events.length > 1 ? " +" + (events.length - 1) : "");
+          note.style.color = events[0].color || "#5BB8BD";
+        }
+        cell.appendChild(note);
+
+        var main = document.createElement("div");
+        main.className = "day-main";
+        var num = document.createElement("span");
+        num.className = "day-num";
+        num.textContent = pad2(day.day);
+        main.appendChild(num);
+        if (holidayName) {
+          var label = document.createElement("span");
+          label.className = "day-label";
+          label.textContent = holidayName;
+          main.appendChild(label);
+        }
+        cell.appendChild(main);
+
+        var hij = document.createElement("div");
+        hij.className = "hijri";
+        if (day.hijri) {
+          if (day.hijri.month_start) {
+            hij.textContent = day.hijri.month_name;
+            hij.className += " hijri-month";
+          } else {
+            hij.textContent = toArabicDigits(day.hijri.day);
+          }
+          hij.setAttribute("lang", "ar");
+          hij.setAttribute("dir", "ltr");
+        }
+        cell.appendChild(hij);
+        row.appendChild(cell);
+      }
+      grid.appendChild(row);
+    }
+  }
+
+  // ------------------------------------------------------------ modals
+
+  function closeAllModals() {
+    show($("day-modal"), false);
+    show($("prayer-modal"), false);
+    state.modal = null;
+  }
+
+  function openDayModal(dateStr) {
+    var data = state.monthData;
+    if (!data) return;
+    var day = null;
+    var i;
+    for (i = 0; i < data.days.length; i++) {
+      if (data.days[i].date === dateStr) { day = data.days[i]; break; }
+    }
+    if (!day) return;
+
+    $("modal-date").textContent =
+      WEEKDAYS[day.weekday].full + ", " + day.day + " " + MONTHS_EN_TITLE[data.month - 1] + " " + data.year;
+
+    if (day.hijri) {
+      $("modal-hijri").textContent =
+        toArabicDigits(day.hijri.day) + " " + day.hijri.month_name + " " + toArabicDigits(day.hijri.year) + " هـ";
+      $("modal-hijri").style.display = "";
+    } else {
+      $("modal-hijri").textContent = "";
+      $("modal-hijri").style.display = "none";
+    }
+
+    var body = $("modal-body");
+    body.innerHTML = "";
+
+    var holidayName = state.config.modules.holidays ? (state.holidays[day.date] || "") : "";
+    if (holidayName) {
+      var chip = document.createElement("div");
+      chip.className = "modal-holiday";
+      chip.textContent = holidayName;
+      body.appendChild(chip);
+    }
+
+    var events = day.events || [];
+    if (!events.length) {
+      var empty = document.createElement("div");
+      empty.className = "modal-empty";
+      empty.textContent = "No events on this day.";
+      body.appendChild(empty);
+    } else {
+      events.forEach(function (ev) {
+        var item = document.createElement("div");
+        item.className = "event-item";
+
+        var bar = document.createElement("span");
+        bar.className = "event-bar";
+        bar.style.background = ev.color || "#5BB8BD";
+
+        var time = document.createElement("span");
+        time.className = "event-time";
+        time.textContent = ev.time || "";
+
+        var wrap = document.createElement("div");
+        wrap.className = "event-body";
+        var title = document.createElement("div");
+        title.className = "event-title";
+        title.textContent = ev.title || "(untitled)";
+        wrap.appendChild(title);
+        if (ev.location) {
+          var loc = document.createElement("div");
+          loc.className = "event-loc";
+          loc.textContent = ev.location;
+          wrap.appendChild(loc);
+        }
+
+        item.appendChild(bar);
+        item.appendChild(time);
+        item.appendChild(wrap);
+        body.appendChild(item);
+      });
+    }
+
+    state.modal = "day";
+    show($("day-modal"), true);
+  }
+
+  function renderPrayer(data, fromCache) {
+    $("prayer-sub").textContent = [data.gregorian, data.hijri].filter(Boolean).join(" · ");
+    var body = $("prayer-body");
+    body.innerHTML = "";
+    var times = data.times || [];
+    if (!times.length) {
+      var empty = document.createElement("div");
+      empty.className = "modal-empty";
+      empty.textContent = "Prayer times unavailable right now.";
+      body.appendChild(empty);
+      return;
+    }
+    times.forEach(function (t) {
+      var row = document.createElement("div");
+      row.className = "prayer-row";
+      var name = document.createElement("span");
+      name.className = "prayer-name";
+      name.textContent = t.name;
+      var time = document.createElement("span");
+      time.className = "prayer-time";
+      time.textContent = t.time;
+      row.appendChild(name);
+      row.appendChild(time);
+      body.appendChild(row);
+    });
+    if (data.stale || fromCache) {
+      var st = document.createElement("div");
+      st.className = "prayer-stale";
+      st.textContent = "Showing saved times (live refresh failed).";
+      body.appendChild(st);
+    }
+  }
+
+  function openPrayerModal() {
+    if (!state.config.modules.prayer_times) return;
+    state.modal = "prayer";
+    $("prayer-sub").textContent = "";
+    var body = $("prayer-body");
+    body.innerHTML = "";
+    var loading = document.createElement("div");
+    loading.className = "modal-empty";
+    loading.textContent = "Loading…";
+    body.appendChild(loading);
+    show($("prayer-modal"), true);
+
+    fetchJSON("/api/prayer/today", 12000).then(function (data) {
+      storageSet("mc:prayer", data);
+      renderPrayer(data, false);
+    }).catch(function () {
+      var cached = storageGet("mc:prayer");
+      if (cached) {
+        renderPrayer(cached, true);
+      } else {
+        body.innerHTML = "";
+        var err = document.createElement("div");
+        err.className = "modal-empty";
+        err.textContent = "Prayer times unavailable right now.";
+        body.appendChild(err);
+      }
+      checkHealth();
+    });
+  }
+
+  // ------------------------------------------------------------ events
+
+  function bindEvents() {
+    $("grid").addEventListener("click", function (ev) {
+      if (Date.now() < state.suppressClickUntil) return;
+      var cell = closestClass(ev.target, "day-cell");
+      if (!cell || cell.classList.contains("empty")) return;
+      var dateStr = cell.getAttribute("data-date");
+      if (dateStr) openDayModal(dateStr);
+    });
+
+    $("prayer-btn").addEventListener("click", function () {
+      openPrayerModal();
+    });
+
+    document.addEventListener("click", function (ev) {
+      var el = ev.target;
+      while (el && el !== document) {
+        if (el.getAttribute && el.getAttribute("data-close")) {
+          closeAllModals();
+          return;
+        }
+        el = el.parentNode;
+      }
+    });
+
+    document.addEventListener("keydown", function (ev) {
+      if (ev.key === "Escape") { closeAllModals(); return; }
+      if (state.modal) return;
+      if (ev.key === "ArrowDown") changeMonth(1);
+      if (ev.key === "ArrowUp") changeMonth(-1);
+    });
+
+    var swipeY = null;
+    document.addEventListener("touchstart", function (ev) {
+      if (state.modal || !ev.touches || !ev.touches.length) { swipeY = null; return; }
+      swipeY = ev.touches[0].clientY;
+    }, false);
+    document.addEventListener("touchend", function (ev) {
+      if (state.modal || swipeY === null) { swipeY = null; return; }
+      var t = ev.changedTouches && ev.changedTouches[0];
+      if (!t) { swipeY = null; return; }
+      var dy = t.clientY - swipeY;
+      swipeY = null;
+      if (Math.abs(dy) >= 60) {
+        state.suppressClickUntil = Date.now() + 500;
+        if (dy < 0) changeMonth(1);
+        else changeMonth(-1);
+      }
+    }, false);
+
+    window.addEventListener("online", function () { checkHealth(); });
+    window.addEventListener("offline", function () { setBanner("No internet connection"); });
+
+    document.addEventListener("visibilitychange", function () {
+      if (document.visibilityState !== "visible") return;
+      checkHealth();
+      if (state.monthData && Date.now() - state.monthLoadedAt > 10 * 60 * 1000) {
+        loadMonth(state.year, state.month);
+      }
+    });
+  }
+
+  function init() {
+    buildWeekdays();
+    bindEvents();
+    var cachedConfig = storageGet("mc:config");
+    if (cachedConfig) state.config = mergeConfig(cachedConfig);
+    state.today = storageGet("mc:today");
+    applyModules();
+    loadConfig();
+    loadMonth(null, null);
+    checkHealth();
+    scheduleHealth();
+  }
+
+  init();
+})();

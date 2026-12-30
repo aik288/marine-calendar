@@ -1,2 +1,152 @@
-# marine-calendar
-whatever, for my own use
+# Marine Calendar
+
+A bilingual (Dhivehi / English) wall-calendar display for a **Huawei MediaPad T3 10 (AGS-W09)** tablet in portrait kiosk mode, backed by a small Docker stack you deploy with **Portainer**.
+
+- Recreates the printed "Marine Calendar" layout: coral month title + Thaana name, Hijri range, Sunday-start grid, coral weekends, Hijri sub-dates, hand-drawn-style boxes/circles/strikes (all drawn with CSS/SVG — **no images**).
+- Shows events from your **Google Calendar** (plus any ICS subscription calendars).
+- Shows **Maldives public holidays** from Google's "Holidays in Maldives" calendar.
+- **Prayer Times** sub-menu, scraped live from `fuvahmulah.gov.mv` (the source with correct local offsets).
+- Shows an on-screen notice when the server is unreachable or there is no internet.
+- Touch controls: **swipe up/down** = next/previous month, **tap a day** = events popup with Back button, **Prayer Times** button = today's times.
+- Tablet side is a single static HTML/CSS/JS page (no frameworks, no external requests, self-hosted fonts) and a **Fully Kiosk Browser** setup for motion-detection screen-off.
+
+## Architecture
+
+Each concern runs in its **own container** so it can be updated, restarted or rebuilt independently (e.g. if the prayer scraper breaks, only `prayer-svc` is affected):
+
+| Service | Dir | Role |
+|---|---|---|
+| `gateway` | `gateway/` | Nginx reverse proxy on host port `8080`. Routes `/api/*` and `/admin/` to services, everything else to the tablet UI. |
+| `frontend-svc` | `frontend-svc/` | Static tablet UI (HTML/CSS/JS + fonts) served by nginx. |
+| `calendar-svc` | `calendar-svc/` | Month grid data (Hijri dates via `hijridate`), Google Calendar events (OAuth refresh token), ICS subscription calendars. |
+| `prayer-svc` | `prayer-svc/` | Scrapes today's prayer times from fuvahmulah.gov.mv, caches once per day, serves stale cache on failure. |
+| `holidays-svc` | `holidays-svc/` | Parses the Maldives public holidays ICS and caches it. |
+| `admin-svc` | `admin-svc/` | Admin web UI (`/admin/`) + config API. Owns `/data/config.json` and Google credentials/token files. |
+
+All Python services share the named volume `calendar-data` mounted at `/data`:
+
+```
+/data/config.json              # module toggles, selected calendars, subscriptions, display prefs
+/data/google_credentials.json  # OAuth client id/secret (mode 600)
+/data/google_token.json        # OAuth tokens (mode 600)
+/data/prayer_cache.json        # last good prayer scrape
+/data/holidays_cache.json      # last good holidays parse
+```
+
+### Request routing
+
+```
+Tablet ──► gateway:8080
+             ├─ /                       → frontend-svc:80
+             ├─ /health                 → "ok"
+             ├─ /api/calendar/*         → calendar-svc:8000
+             ├─ /api/prayer/*           → prayer-svc:8000
+             ├─ /api/holidays/*         → holidays-svc:8000
+             ├─ /api/config             → admin-svc:8000
+             ├─ /api/admin/*            → admin-svc:8000
+             └─ /admin/                 → admin-svc:8000
+```
+
+`admin-svc` talks to the other services over the compose network (`http://calendar-svc:8000`, `http://prayer-svc:8000`, `http://holidays-svc:8000`) for admin previews/calendar list. Gateway resolves upstream names through Docker DNS every 10s, so recreating one service container does not require restarting the gateway.
+
+## Deploy with Portainer
+
+1. Push this repo to GitHub (already done: `aik288/marine-calendar`).
+2. In Portainer: **Stacks → Add stack → Repository**.
+   - Repository URL: `https://github.com/aik288/marine-calendar`
+   - Compose path: `docker-compose.yml`
+3. Add environment variables in Portainer (or copy `.env.example`):
+   - `GATEWAY_PORT` (default `8080`) — host port for the tablet.
+   - `ADMIN_PASSWORD` — password for `/admin/` (change it!).
+   - `PUBLIC_BASE_URL` — URL the tablet/browser uses, e.g. `http://192.168.1.50:8080`. **Must match the Google OAuth redirect URI.**
+4. Deploy the stack. The first build installs Python deps (needs internet on the Docker host).
+5. Open `http://<server-lan-ip>:8080/admin/` from your PC/phone to configure.
+
+## Google Cloud setup (one time)
+
+1. Create/select a project at <https://console.cloud.google.com/>.
+2. **APIs & Services → Library** → enable **Google Calendar API**.
+3. **OAuth consent screen**: External (or Internal if you use Workspace), add your own Google account as a **test user**.
+4. **Credentials → Create credentials → OAuth client ID → Web application**.
+   - Authorized redirect URI: `http://<server-lan-ip>:8080/api/admin/oauth/callback`
+   - (This exact value is shown in the admin UI under "Authorized redirect URI".)
+5. In the admin UI → **Google Calendar**:
+   - Paste Client ID + Client Secret → **Save credentials**.
+   - Press **Connect Google account** → sign in → approve read-only Calendar access.
+   - Press **Load calendars**, tick the calendars you want, **Save selection**.
+
+## Admin UI (`/admin/`)
+
+- **Modules** — toggle Google Calendar, Prayer Times, Public Holidays.
+- **Google Calendar** — credentials, OAuth connect, calendar selection.
+  Note: calendars shared with you are available; the Google account's primary calendar id is `primary`.
+- **Subscription Calendars (ICS)** — add/remove public iCal URLs (they are fetched and expanded server-side, including recurring events).
+- **Prayer Times** — preview/refresh the scraped times.
+- **Public Holidays** — URL and preview. Default (verified): `en.mv#holiday@group.v.calendar.google.com`
+  (`https://calendar.google.com/calendar/ical/en.mv%23holiday@group.v.calendar.google.com/public/basic.ics`).
+- **Display** — 24h clock, strike passed days.
+
+Changes are written to `/data/config.json`; the tablet picks up new monthly data on the next fetch (reload page or swipe). Module toggles apply on the next page load.
+
+## Tablet setup (Huawei MediaPad T3 10, AGS-W09)
+
+Specs: 9.6" 800×1280 IPS, Android 7.0 / EMUI 5.1, Snapdragon 425, 2–3 GB RAM. The UI is designed for **800×1280 portrait** with old-WebView-safe CSS (no CSS grid/flex-gap/clamp/backdrop-filter).
+
+1. Install **Fully Kiosk Browser** (recommended; motion-detection screen-off is the main power saver). Free fallback: Chrome → "Add to Home screen" fullscreen.
+2. Fully Kiosk settings:
+   - **Start URL**: `http://<server-lan-ip>:8080/`
+   - Kiosk mode / lock task; hide status & navigation bars; keep screen orientation portrait.
+   - **Screen off timer** after idle + **Motion detection** to wake on approach.
+   - **Auto reload on idle / after network loss** enabled (if available).
+   - Disable screensaver/webcam features you don't need.
+3. Power notes: the page makes no polling loops (health check every 30 s only while the screen is on; paused when hidden), caches month data in `localStorage`, and uses no images or external network requests.
+
+## Updating a single service
+
+Because each component is its own container with its own image:
+
+- **Portainer**: Containers → pick the service (e.g. `prayer-svc`) → **Recreate** (pull/rebuild); or Stacks → edit the stack and only that service is rebuilt if you change its code/requirements. The gateway picks up the new container via Docker DNS within ~10 s.
+- **Compose CLI on the server**:
+  ```bash
+  docker compose up -d --build prayer-svc    # update just the prayer scraper
+  docker compose logs -f prayer-svc
+  ```
+- The tablet keeps working if `prayer-svc` is down; only the Prayer Times popup shows an error.
+
+## Local development
+
+Python 3.12+ for the services (FastAPI):
+
+```bash
+python3 -m venv .venv && . .venv/bin/activate
+pip install -r calendar-svc/requirements.txt -r prayer-svc/requirements.txt \
+            -r holidays-svc/requirements.txt -r admin-svc/requirements.txt
+DATA_DIR=./local-data uvicorn --app-dir prayer-svc app:app --port 8001
+DATA_DIR=./local-data uvicorn --app-dir holidays-svc app:app --port 8002
+DATA_DIR=./local-data uvicorn --app-dir calendar-svc app:app --port 8003
+DATA_DIR=./local-data ADMIN_PASSWORD=dev PUBLIC_BASE_URL=http://localhost:8004 \
+  PRAYER_SVC_URL=http://127.0.0.1:8001 HOLIDAYS_SVC_URL=http://127.0.0.1:8002 \
+  CALENDAR_SVC_URL=http://127.0.0.1:8003 \
+  uvicorn --app-dir admin-svc app:app --port 8004
+```
+
+Serve `frontend-svc/` with any static server and proxy `/api/*`, `/health`, `/admin/` as in `gateway/nginx.conf`.
+
+## API reference
+
+- `GET /health` — gateway liveness (`ok`).
+- `GET /api/config` — public: `{modules, display}`.
+- `GET /api/calendar/month?year=YYYY&month=M` —
+  `{year, month, today, warnings[], days: [{date, day, weekday(0=Sun), hijri:{day,month,year,month_name,month_start}, events:[{title,time,all_day,color,location}]}]}`
+  Events are pre-expanded per day (multi-day and recurring handled). `warnings` may include `google_not_connected`, `google_auth_error`, `google_calendar_error:<id>`, `subscription_error:<name>`.
+- `GET /api/prayer/today[?refresh=1]` — `{source_date, gregorian, hijri, times:[{key,name,time}], stale, fetched_at}`.
+- `GET /api/holidays?year=YYYY[&refresh=1]` — `{year, holidays:{YYYY-MM-DD: name}, stale, fetched_at}`.
+- Admin endpoints (cookie auth via `POST /api/admin/login`): see `admin-svc/app.py` header. OAuth: `GET /api/admin/oauth/start` → Google → `GET /api/admin/oauth/callback`.
+
+## Notes & limitations
+
+- **Hijri dates** are computed server-side with Umm al-Qura (`hijridate`); local moon-sighting calendars may differ by a day.
+- **Prayer times** are scraped from the server-rendered HTML of fuvahmulah.gov.mv (today's times only). If the site changes its markup, update `prayer-svc/app.py` and rebuild only that container.
+- **LAN HTTP only** by default; admin is protected by `ADMIN_PASSWORD`. Do not expose port 8080 to the internet without adding HTTPS (e.g. a TLS reverse proxy / Caddy).
+- **No images** on the tablet UI (per design constraints); header logo/donut and day-state marks are inline SVG/CSS.
+- Progress notes are kept in [`progress.log`](progress.log).

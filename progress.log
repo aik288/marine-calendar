@@ -1,0 +1,35 @@
+# Marine Calendar — progress log
+
+## 2026-12-30
+
+- [x] Researched requirements and PDF layout (bilingual Dhivehi/English marine calendar, 800×1280 portrait tablet).
+- [x] Verified Maldives public holidays Google calendar ICS: `en.mv#holiday@group.v.calendar.google.com` (272 events, 2021–2031).
+- [x] Probed prayer times source: `https://fuvahmulah.gov.mv/en/service/mosque-religious-services/prayer-times` (Next.js, server-rendered HTML with 6 prayer times + Gregorian/Hijri dates).
+- [x] Looked up Huawei MediaPad T3 10 (AGS-W09) specs: 9.6" 800×1280 IPS, Android 7.0 / EMUI 5.1, Snapdragon 425, 2–3 GB RAM.
+- [x] Chose kiosk app: Fully Kiosk Browser (motion-detection screen-off); Chrome fullscreen as free fallback.
+- [x] Created multi-container project skeleton: gateway, frontend-svc, calendar-svc, prayer-svc, holidays-svc, admin-svc.
+- [x] Wrote `docker-compose.yml` (6 services, shared `calendar-data` volume, `TZ=Indian/Maldives`) and `.env.example`.
+- [x] Gateway (`gateway/nginx.conf`): routes `/api/calendar/*`, `/api/prayer/*`, `/api/holidays`, `/api/config`, `/api/admin/*`, `/admin/`, `/health`, `/`; Docker DNS re-resolution (`127.0.0.11 valid=10s`).
+- [x] `prayer-svc`: scrapes the 6 prayer times + Gregorian/Hijri date from fuvahmulah.gov.mv with BeautifulSoup; caches per Maldives date in `/data/prayer_cache.json`; serves stale cache on failure. Fixed parser selector (`span.tabular-nums`) after live test.
+- [x] `holidays-svc`: downloads and parses the public ICS, caches 24h in `/data/holidays_cache.json`, supports `year` filter + `refresh=1`.
+- [x] `calendar-svc`: Hijri conversion via `hijridate` (Arabic month names, month-start flag), Google OAuth token refresh + Calendar API v3 (no google client lib), ICS subscriptions with recurrence expansion (`icalendar` + `recurring-ical-events`), multi-day/timed event distribution in Maldives time, per-day JSON response with warnings.
+- [x] `admin-svc` + `/admin/` UI: password login with signed `mc_admin` cookie (HMAC-SHA256, 7 days), module toggles, Google credentials + OAuth start/callback, calendar list/selection, add/remove ICS subscriptions, prayer & holidays previews, display prefs (24h clock, strike passed days).
+- [x] `frontend-svc`: single static tablet page (no frameworks, no images, no external requests). Inline SVG donut/logo/moon icons; CSS-only hand-drawn event boxes, today circle, strike; Dhivehi + English month/weekday labels; Hijri range header; tap day → events modal with Back; swipe up/down changes month; prayer-times modal; offline banner; localStorage caching; 30s health check only while visible.
+- [x] Downloaded self-hosted fonts (Quicksand 500/600/700, Noto Sans Thaana 400/600, Noto Naskh Arabic 400 → woff2).
+- [x] Wrote full `README.md` (Portainer deploy, Google Cloud OAuth setup, admin UI, tablet/Fully Kiosk setup, per-service update commands, API reference).
+- [x] Local tests (Python 3.14 venv, FastAPI TestClient + live uvicorn processes):
+  - prayer parser against live site → 200, 6 times (Fajr 04:46, Sunrise 06:03, Mendhuru 12:13, Asr 15:36, Maghrib 18:15, Isha 19:33), cache written and reused.
+  - holidays live ICS → 2026 has 33 holidays.
+  - calendar month endpoint (Dec 2026) → 31 days, correct Hijri/weekday, invalid month → 400, default month works, multi-day/timed/12h/ICS recurring events distributed correctly.
+  - admin login/session/config/subscriptions/credentials (file mode 600), static `/admin/`, proxied prayer/holidays previews, OAuth redirect URL.
+  - live uvicorn run of all 4 Python services + gateway-style calls: health OK, ICS subscription merged into month, admin proxies OK.
+  - JS syntax validated with `esprima` for `frontend-svc/js/app.js` and `admin-svc/static/admin.js`.
+- [x] Bug fixes from review: rapid month-switch race guard (`loadSeq`), swipe-vs-tap guard, "Save selection" before loading calendars, exact `/api/holidays` gateway route.
+- [ ] Commit + push to GitHub (`origin main`).
+- [ ] Deploy stack via Portainer, configure admin (password, PUBLIC_BASE_URL, Google OAuth), test on tablet.
+
+## Remaining / notes for next session
+
+- No Docker/gh/node on this build host, so images could not be built or browser UI rendered here; Python/API layer was tested directly.
+- After deploy: set `ADMIN_PASSWORD` and `PUBLIC_BASE_URL=http://<server-lan-ip>:8080`; add `http://<server-lan-ip>:8080/api/admin/oauth/callback` to Google OAuth client.
+- Tablet URL: `http://<server-lan-ip>:8080/`; admin: `http://<server-lan-ip>:8080/admin/`.

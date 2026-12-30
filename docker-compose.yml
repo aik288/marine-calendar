@@ -1,0 +1,49 @@
+x-python-service: &python-service
+  restart: unless-stopped
+  volumes:
+    - calendar-data:/data
+  environment:
+    - TZ=Indian/Maldives
+
+services:
+  gateway:
+    build: ./gateway
+    ports:
+      - "${GATEWAY_PORT:-8080}:80"
+    depends_on:
+      - frontend-svc
+      - calendar-svc
+      - prayer-svc
+      - holidays-svc
+      - admin-svc
+    restart: unless-stopped
+
+  frontend-svc:
+    build: ./frontend-svc
+    restart: unless-stopped
+
+  calendar-svc:
+    <<: *python-service
+    build: ./calendar-svc
+
+  prayer-svc:
+    <<: *python-service
+    build: ./prayer-svc
+
+  holidays-svc:
+    <<: *python-service
+    build: ./holidays-svc
+
+  admin-svc:
+    <<: *python-service
+    build: ./admin-svc
+    environment:
+      - TZ=Indian/Maldives
+      - ADMIN_PASSWORD=${ADMIN_PASSWORD:-changeme}
+      - PUBLIC_BASE_URL=${PUBLIC_BASE_URL:-http://localhost:8080}
+      - CALENDAR_SVC_URL=http://calendar-svc:8000
+      - PRAYER_SVC_URL=http://prayer-svc:8000
+      - HOLIDAYS_SVC_URL=http://holidays-svc:8000
+
+volumes:
+  calendar-data:

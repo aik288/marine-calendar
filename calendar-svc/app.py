@@ -1,0 +1,561 @@
+"""calendar-svc — month grid data + Google Calendar / ICS subscription events.
+
+Exposes:
+  GET /health
+  GET /api/calendar/month?year=2026&month=12
+  GET /internal/status
+  GET /internal/calendars
+"""
+
+import asyncio
+import json
+import os
+import tempfile
+import time
+from calendar import monthrange
+from datetime import date, datetime, time as dtime, timedelta
+from pathlib import Path
+from urllib.parse import quote
+from zoneinfo import ZoneInfo
+
+import httpx
+import icalendar
+import recurring_ical_events
+from fastapi import FastAPI, HTTPException, Query
+from hijridate import Gregorian
+
+DATA_DIR = Path(os.environ.get("DATA_DIR", "/data"))
+CONFIG_PATH = DATA_DIR / "config.json"
+CREDS_PATH = DATA_DIR / "google_credentials.json"
+TOKEN_PATH = DATA_DIR / "google_token.json"
+TZ = ZoneInfo("Indian/Maldives")
+
+HIJRI_MONTHS_AR = [
+    "محرم",
+    "صفر",
+    "ربيع الأول",
+    "ربيع الآخر",
+    "جمادى الأولى",
+    "جمادى الآخرة",
+    "رجب",
+    "شعبان",
+    "رمضان",
+    "شوال",
+    "ذو القعدة",
+    "ذو الحجة",
+]
+
+PALETTE = ["#E8503A", "#5BB8BD", "#3A3A42", "#D98E04", "#7A5AA6", "#2F7D6D"]
+
+DEFAULT_CONFIG = {
+    "modules": {"google_calendar": True, "prayer_times": True, "holidays": True},
+    "google": {"calendar_ids": ["primary"], "subscriptions": []},
+    "holidays": {},
+    "display": {"time_24h": True, "strike_passed_days": False},
+}
+
+app = FastAPI(title="calendar-svc")
+
+
+# --------------------------------------------------------------------------- helpers
+
+
+def _read_json(path: Path, default=None):
+    try:
+        with open(path, "r", encoding="utf-8") as fh:
+            return json.load(fh)
+    except Exception:
+        return default
+
+
+def _write_json(path: Path, data) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp = tempfile.mkstemp(dir=str(path.parent), suffix=".tmp")
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            json.dump(data, fh, ensure_ascii=False, indent=2)
+        os.replace(tmp, path)
+    finally:
+        if os.path.exists(tmp):
+            os.unlink(tmp)
+
+
+def load_config() -> dict:
+    cfg = _read_json(CONFIG_PATH, {}) or {}
+    return {
+        "modules": {**DEFAULT_CONFIG["modules"], **(cfg.get("modules") or {})},
+        "google": {**DEFAULT_CONFIG["google"], **(cfg.get("google") or {})},
+        "holidays": {**DEFAULT_CONFIG["holidays"], **(cfg.get("holidays") or {})},
+        "display": {**DEFAULT_CONFIG["display"], **(cfg.get("display") or {})},
+    }
+
+
+# --------------------------------------------------------------------------- Google auth
+
+
+class GoogleAuthError(Exception):
+    pass
+
+
+_token_lock = asyncio.Lock()
+
+
+async def get_access_token(client: httpx.AsyncClient, force: bool = False):
+    token = _read_json(TOKEN_PATH)
+    if not token or not token.get("refresh_token"):
+        return None
+    if (
+        not force
+        and token.get("access_token")
+        and float(token.get("expires_at", 0)) > time.time() + 60
+    ):
+        return token["access_token"]
+
+    creds = _read_json(CREDS_PATH)
+    if not creds or not creds.get("client_id") or not creds.get("client_secret"):
+        return None
+
+    async with _token_lock:
+        token = _read_json(TOKEN_PATH)
+        if not token or not token.get("refresh_token"):
+            return None
+        if (
+            not force
+            and token.get("access_token")
+            and float(token.get("expires_at", 0)) > time.time() + 60
+        ):
+            return token["access_token"]
+        try:
+            resp = await client.post(
+                "https://oauth2.googleapis.com/token",
+                data={
+                    "client_id": creds["client_id"],
+                    "client_secret": creds["client_secret"],
+                    "refresh_token": token["refresh_token"],
+                    "grant_type": "refresh_token",
+                },
+            )
+        except httpx.HTTPError:
+            return None
+        if resp.status_code != 200:
+            return None
+        payload = resp.json()
+        token["access_token"] = payload.get("access_token")
+        token["expires_at"] = time.time() + int(payload.get("expires_in", 3600))
+        if payload.get("refresh_token"):
+            token["refresh_token"] = payload["refresh_token"]
+        if payload.get("scope"):
+            token["scope"] = payload["scope"]
+        _write_json(TOKEN_PATH, token)
+        return token.get("access_token")
+
+
+async def google_get(client: httpx.AsyncClient, url: str, params=None):
+    token = await get_access_token(client)
+    if not token:
+        raise GoogleAuthError("not connected")
+    for attempt in range(2):
+        try:
+            resp = await client.get(
+                url, params=params, headers={"Authorization": f"Bearer {token}"}
+            )
+        except httpx.HTTPError as exc:
+            raise RuntimeError(str(exc)) from exc
+        if resp.status_code == 401 and attempt == 0:
+            token = await get_access_token(client, force=True)
+            if not token:
+                raise GoogleAuthError("token refresh failed")
+            continue
+        if resp.status_code in (401, 403):
+            raise GoogleAuthError(f"google returned {resp.status_code}")
+        if resp.status_code >= 400:
+            raise RuntimeError(f"google returned {resp.status_code}: {resp.text[:200]}")
+        return resp.json()
+    raise GoogleAuthError("unauthorized")
+
+
+_cal_cache = {"key": None, "expires": 0.0, "items": []}
+
+
+async def get_calendar_list(client: httpx.AsyncClient, force: bool = False):
+    token_meta = _read_json(TOKEN_PATH) or {}
+    key = (token_meta.get("refresh_token"), token_meta.get("expires_at"))
+    now = time.time()
+    if not force and _cal_cache["key"] == key and _cal_cache["expires"] > now:
+        return _cal_cache["items"]
+
+    items = []
+    page_token = None
+    while True:
+        params = {"minAccessRole": "reader", "maxResults": 250}
+        if page_token:
+            params["pageToken"] = page_token
+        data = await google_get(
+            client,
+            "https://www.googleapis.com/calendar/v3/users/me/calendarList",
+            params=params,
+        )
+        items.extend(data.get("items", []))
+        page_token = data.get("nextPageToken")
+        if not page_token:
+            break
+    _cal_cache.update({"key": key, "expires": now + 300, "items": items})
+    return items
+
+
+async def fetch_calendar_events(
+    client: httpx.AsyncClient, calendar_id: str, start_dt: datetime, end_dt: datetime
+):
+    items = []
+    page_token = None
+    url = (
+        "https://www.googleapis.com/calendar/v3/calendars/"
+        f"{quote(calendar_id, safe='')}/events"
+    )
+    while True:
+        params = {
+            "timeMin": start_dt.isoformat(),
+            "timeMax": end_dt.isoformat(),
+            "singleEvents": "true",
+            "orderBy": "startTime",
+            "timeZone": "Indian/Maldives",
+            "maxResults": 250,
+        }
+        if page_token:
+            params["pageToken"] = page_token
+        data = await google_get(client, url, params=params)
+        items.extend(data.get("items", []))
+        page_token = data.get("nextPageToken")
+        if not page_token:
+            break
+    return items
+
+
+# --------------------------------------------------------------------------- events
+
+
+def _fmt_time(dt: datetime, time_24h: bool) -> str:
+    if time_24h:
+        return dt.strftime("%H:%M")
+    return dt.strftime("%I:%M %p").lstrip("0")
+
+
+def distribute_event(
+    days: dict,
+    *,
+    start,
+    end,
+    title: str,
+    color: str,
+    location: str = "",
+    time_24h: bool = True,
+) -> None:
+    """Add an event occurrence to every day bucket it covers."""
+    if not title:
+        return
+    base = {"title": title, "color": color, "location": location or ""}
+
+    if isinstance(start, datetime):
+        s_local = start.astimezone(TZ)
+        if isinstance(end, datetime):
+            e_local = end.astimezone(TZ)
+        else:
+            e_local = s_local + timedelta(minutes=1)
+        if e_local <= s_local:
+            e_local = s_local + timedelta(minutes=1)
+
+        first_day = s_local.date()
+        last_day = (e_local - timedelta(seconds=1)).date()
+        spans = last_day > first_day
+        sort_key = s_local.hour * 60 + s_local.minute + s_local.second / 60.0
+
+        for day_iso, bucket in days.items():
+            d = date.fromisoformat(day_iso)
+            if d < first_day or d > last_day:
+                continue
+            if d == first_day:
+                label = _fmt_time(s_local, time_24h) + (" →" if spans else "")
+            elif d == last_day and e_local.time() != dtime.min:
+                label = "until " + _fmt_time(e_local, time_24h)
+            else:
+                label = "All day"
+            bucket["events"].append(
+                {**base, "time": label, "all_day": False, "_sort": sort_key}
+            )
+    else:
+        s_date = start
+        if isinstance(end, datetime):
+            e_date = end.astimezone(TZ).date() if end.tzinfo else end.date()
+        elif isinstance(end, date):
+            e_date = end
+        else:
+            e_date = s_date + timedelta(days=1)
+        if e_date <= s_date:
+            e_date = s_date + timedelta(days=1)
+
+        cur = s_date
+        while cur < e_date:
+            bucket = days.get(cur.isoformat())
+            if bucket is not None:
+                bucket["events"].append(
+                    {**base, "time": "All day", "all_day": True, "_sort": -1}
+                )
+            cur += timedelta(days=1)
+
+
+def _parse_google_item(item: dict):
+    title = (item.get("summary") or "(untitled)").strip()
+    location = (item.get("location") or "").strip()
+    s = item.get("start") or {}
+    e = item.get("end") or {}
+    if "date" in s:
+        start = date.fromisoformat(s["date"])
+        end = (
+            date.fromisoformat(e["date"])
+            if e.get("date")
+            else start + timedelta(days=1)
+        )
+    else:
+        start = datetime.fromisoformat(s["dateTime"].replace("Z", "+00:00"))
+        end = (
+            datetime.fromisoformat(e["dateTime"].replace("Z", "+00:00"))
+            if e.get("dateTime")
+            else start + timedelta(minutes=30)
+        )
+    return start, end, title, location
+
+
+def _parse_ics_component(comp):
+    title = str(comp.get("summary", "")).strip() or "(untitled)"
+    location = str(comp.get("location", "")).strip()
+    ds = comp.get("dtstart").dt
+    dtend_prop = comp.get("dtend")
+    de = dtend_prop.dt if dtend_prop is not None else None
+
+    if isinstance(ds, datetime):
+        start = ds if ds.tzinfo else ds.replace(tzinfo=TZ)
+        if isinstance(de, datetime):
+            end = de if de.tzinfo else de.replace(tzinfo=TZ)
+        else:
+            end = start + timedelta(hours=1)
+    else:
+        start = ds
+        if isinstance(de, datetime):
+            end = de.astimezone(TZ).date() if de.tzinfo else de.date()
+        elif isinstance(de, date):
+            end = de
+        else:
+            end = start + timedelta(days=1)
+    return start, end, title, location
+
+
+_ics_cache: dict[str, tuple[float, str]] = {}
+
+
+async def fetch_ics_text(client: httpx.AsyncClient, url: str) -> str:
+    now = time.time()
+    cached = _ics_cache.get(url)
+    if cached and cached[0] > now:
+        return cached[1]
+    resp = await client.get(
+        url,
+        timeout=20,
+        follow_redirects=True,
+        headers={"User-Agent": "Mozilla/5.0 (marine-calendar calendar-svc)"},
+    )
+    resp.raise_for_status()
+    _ics_cache[url] = (now + 900, resp.text)
+    return resp.text
+
+
+# --------------------------------------------------------------------------- month data
+
+
+def _build_days(year: int, month: int) -> dict:
+    last_day = monthrange(year, month)[1]
+    days = {}
+    for d in range(1, last_day + 1):
+        cur = date(year, month, d)
+        h = Gregorian(year, month, d).to_hijri()
+        days[cur.isoformat()] = {
+            "date": cur.isoformat(),
+            "day": d,
+            "weekday": (cur.weekday() + 1) % 7,  # 0 = Sunday
+            "hijri": {
+                "day": int(h.day),
+                "month": int(h.month),
+                "year": int(h.year),
+                "month_name": HIJRI_MONTHS_AR[int(h.month) - 1],
+                "month_start": int(h.day) == 1,
+            },
+            "events": [],
+        }
+    return days
+
+
+def _finalize_days(days: dict) -> None:
+    for bucket in days.values():
+        bucket["events"].sort(key=lambda e: (e.get("_sort", 0), e.get("title", "")))
+        for ev in bucket["events"]:
+            ev.pop("_sort", None)
+
+
+async def _add_google_events(days, first, last, cfg, warnings):
+    cal_ids = [
+        c for c in (cfg["google"].get("calendar_ids") or []) if isinstance(c, str) and c
+    ]
+    if not cal_ids:
+        return
+    time_24h = bool(cfg["display"].get("time_24h", True))
+    start_dt = datetime.combine(first, dtime.min, TZ)
+    end_dt = datetime.combine(last + timedelta(days=1), dtime.min, TZ)
+
+    async with httpx.AsyncClient(timeout=20) as client:
+        token = await get_access_token(client)
+        if not token:
+            warnings.append("google_not_connected")
+            return
+        colors = {}
+        try:
+            cals = await get_calendar_list(client)
+            colors = {c.get("id"): c.get("backgroundColor") for c in cals}
+        except GoogleAuthError:
+            warnings.append("google_auth_error")
+            return
+        except Exception:
+            colors = {}
+
+        for idx, cal_id in enumerate(cal_ids):
+            color = colors.get(cal_id) or PALETTE[idx % len(PALETTE)]
+            try:
+                items = await fetch_calendar_events(client, cal_id, start_dt, end_dt)
+            except GoogleAuthError:
+                warnings.append("google_auth_error")
+                return
+            except Exception:
+                warnings.append(f"google_calendar_error:{cal_id}")
+                continue
+            for item in items:
+                try:
+                    s, e, title, loc = _parse_google_item(item)
+                except Exception:
+                    continue
+                distribute_event(
+                    days,
+                    start=s,
+                    end=e,
+                    title=title,
+                    color=color,
+                    location=loc,
+                    time_24h=time_24h,
+                )
+
+
+async def _add_subscription_events(days, first, last, cfg, warnings):
+    subs = cfg["google"].get("subscriptions") or []
+    if not subs:
+        return
+    time_24h = bool(cfg["display"].get("time_24h", True))
+    start_dt = datetime.combine(first, dtime.min, TZ)
+    end_dt = datetime.combine(last + timedelta(days=1), dtime.min, TZ)
+
+    async with httpx.AsyncClient(timeout=25) as client:
+        for idx, sub in enumerate(subs):
+            if not isinstance(sub, dict):
+                continue
+            url = sub.get("url")
+            name = sub.get("name") or url or "subscription"
+            if not url:
+                continue
+            try:
+                text = await fetch_ics_text(client, url)
+                cal = icalendar.Calendar.from_ical(text)
+                occurrences = recurring_ical_events.of(cal).between(start_dt, end_dt)
+            except Exception:
+                warnings.append(f"subscription_error:{name}")
+                continue
+            color = PALETTE[(idx + 1) % len(PALETTE)]
+            for comp in occurrences:
+                try:
+                    s, e, title, loc = _parse_ics_component(comp)
+                except Exception:
+                    continue
+                distribute_event(
+                    days,
+                    start=s,
+                    end=e,
+                    title=title,
+                    color=color,
+                    location=loc,
+                    time_24h=time_24h,
+                )
+
+
+# --------------------------------------------------------------------------- routes
+
+
+@app.get("/health")
+async def health():
+    return {"status": "ok", "service": "calendar-svc"}
+
+
+@app.get("/api/calendar/month")
+async def month(year: int = Query(None), month: int = Query(None)):
+    now = datetime.now(TZ)
+    y = int(year) if year is not None else now.year
+    m = int(month) if month is not None else now.month
+    if not (1 <= m <= 12) or not (1900 <= y <= 2200):
+        raise HTTPException(status_code=400, detail="invalid year/month")
+
+    first = date(y, m, 1)
+    last = date(y, m, monthrange(y, m)[1])
+    days = _build_days(y, m)
+    cfg = load_config()
+    warnings = []
+
+    if cfg["modules"].get("google_calendar", True):
+        await _add_google_events(days, first, last, cfg, warnings)
+        await _add_subscription_events(days, first, last, cfg, warnings)
+
+    _finalize_days(days)
+    return {
+        "year": y,
+        "month": m,
+        "today": now.date().isoformat(),
+        "days": list(days.values()),
+        "warnings": warnings,
+    }
+
+
+@app.get("/internal/status")
+async def internal_status():
+    creds = _read_json(CREDS_PATH) or {}
+    token = _read_json(TOKEN_PATH) or {}
+    return {
+        "credentials_saved": bool(creds.get("client_id") and creds.get("client_secret")),
+        "connected": bool(token.get("refresh_token")),
+        "scope": token.get("scope"),
+    }
+
+
+@app.get("/internal/calendars")
+async def internal_calendars():
+    async with httpx.AsyncClient(timeout=20) as client:
+        try:
+            items = await get_calendar_list(client, force=True)
+        except GoogleAuthError as exc:
+            raise HTTPException(status_code=401, detail=str(exc))
+        except Exception as exc:
+            raise HTTPException(status_code=502, detail=f"google request failed: {exc}")
+    return {
+        "calendars": [
+            {
+                "id": c.get("id"),
+                "summary": c.get("summary") or c.get("id"),
+                "color": c.get("backgroundColor"),
+                "primary": bool(c.get("primary")),
+                "access_role": c.get("accessRole"),
+            }
+            for c in items
+        ]
+    }
