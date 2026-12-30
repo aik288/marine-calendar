@@ -63,6 +63,7 @@
     moeYear: null,
     today: null,
     healthTimer: null,
+    configPollTimer: null,
     dataPollTimer: null,
     modal: null,
     loadSeq: 0,
@@ -217,11 +218,18 @@
     }, 30000);
   }
 
+  function scheduleConfigPoll() {
+    if (state.configPollTimer) clearInterval(state.configPollTimer);
+    state.configPollTimer = setInterval(function () {
+      if (document.visibilityState !== "visible") return;
+      loadConfig();
+    }, 30000);
+  }
+
   function scheduleDataPoll() {
     if (state.dataPollTimer) clearInterval(state.dataPollTimer);
     state.dataPollTimer = setInterval(function () {
       if (document.visibilityState !== "visible") return;
-      loadConfig();
       if (state.year && state.month) loadMonth(state.year, state.month);
     }, 300000);
   }
@@ -1342,6 +1350,7 @@
     loadMonth(null, null);
     checkHealth();
     scheduleHealth();
+    scheduleConfigPoll();
     scheduleDataPoll();
   }
 

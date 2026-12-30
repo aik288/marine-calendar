@@ -80,3 +80,4 @@
 - [x] Tablet now polls for updated month data every 5 minutes while visible (`scheduleDataPoll`).
 - [x] Admin Display: added Theme override dropdown (Auto/Light/Dark).
 - [x] Admin Tablet control card: "Refresh tablet now" (sets `refresh_nonce`), "Jump to month" (sets `jump_month` + `jump_nonce`). Tablet picks up on next poll (~5 min) or reload. Nonce persisted to localStorage to avoid re-triggering.
+- [x] Config poll separated to every 30s (was tied to 5-min month poll); theme/refresh/jump commands now picked up within ~30s.
