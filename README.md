@@ -78,10 +78,16 @@ Admin PC ──► admin-svc:2648 (direct)
 3. **OAuth consent screen**: External (or Internal if you use Workspace), add your own Google account as a **test user**.
 4. **Credentials → Create credentials → OAuth client ID → Web application**.
    - Authorized redirect URI: `PUBLIC_BASE_URL` + `/api/admin/oauth/callback`.
-   - **Google rejects raw IP addresses and non-public TLDs** (`localhost`/`*.local`/`192.168.x.x`) with *"Invalid Redirect: must end with a public top-level domain"*. Use a hostname with a public TLD instead, for example:
-     - free wildcard DNS: server LAN IP `192.168.1.50` → `http://192.168.1.50.nip.io:2648` (or `192-168-1-50.sslip.io`), set `PUBLIC_BASE_URL=http://192.168.1.50.nip.io:2648`, and add `http://192.168.1.50.nip.io:2648/api/admin/oauth/callback` to Google; admin is then opened at `http://192.168.1.50.nip.io:2648/admin/`. The tablet still uses `http://192.168.1.50:3862/`.
-     - or a domain/subdomain you control whose A record points at the server (works with an `/etc/hosts` entry on the admin PC too).
-     - or `http://localhost:2648` with an SSH tunnel to the server (`ssh -L 2648:localhost:2648 user@server`) while doing the OAuth connect step.
+   - **Google rejects raw IP addresses and non-public TLDs** (`localhost`/`*.local`/`192.168.x.x`) with *"Invalid Redirect: must end with a public top-level domain"*, and **requires `https://` for every host except `localhost`**. Use an HTTPS hostname that reaches the admin port (2648), for example:
+     - **Tailscale (recommended if you already use it)**: on the server, enable HTTPS certificates in the Tailscale admin console (DNS → HTTPS Certificates), then expose the admin container over HTTPS on your tailnet:
+       ```bash
+       tailscale serve --bg --https=443 http://127.0.0.1:2648
+       tailscale serve status
+       ```
+       Set `PUBLIC_BASE_URL=https://<machine>.<tailnet>.ts.net` (no port), add `https://<machine>.<tailnet>.ts.net/api/admin/oauth/callback` to Google, and open the admin UI at `https://<machine>.<tailnet>.ts.net/admin/` from a device on the tailnet. Only the tailnet can reach it; the tablet still uses `http://<lan-ip>:3862/`.
+     - **Own domain + TLS reverse proxy** (Caddy/nginx with Let's Encrypt): `PUBLIC_BASE_URL=https://calendar.example.com`, redirect URI `https://calendar.example.com/api/admin/oauth/callback`.
+     - **SSH tunnel**: `PUBLIC_BASE_URL=http://localhost:2648`, redirect URI `http://localhost:2648/api/admin/oauth/callback`, then `ssh -L 2648:localhost:2648 user@server` and open `http://localhost:2648/admin/`.
+     - `nip.io`-style hostnames still need an HTTPS terminator in front; Google will not accept plain `http://...nip.io`.
    - (The exact redirect URI for the current `PUBLIC_BASE_URL` is shown in the admin UI under "Authorized redirect URI".)
 5. In the admin UI → **Google Calendar**:
    - Paste Client ID + Client Secret → **Save credentials**.
