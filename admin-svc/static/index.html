@@ -49,8 +49,8 @@
         Google rejects raw IP addresses in redirect URIs (&ldquo;must end with a public top-level domain&rdquo;) and requires
         <b>https://</b> for every host except <code>localhost</code>.
         Use an HTTPS hostname pointing at this server &mdash; e.g. Tailscale Serve:
-        <code>tailscale serve --bg --https=8443 http://127.0.0.1:2648</code> then set
-        <code>PUBLIC_BASE_URL=https://&lt;machine&gt;.&lt;tailnet&gt;.ts.net:8443</code> &mdash; or a real domain with TLS.
+        <code>tailscale serve --bg --https=443 http://127.0.0.1:2648</code> then set
+        <code>PUBLIC_BASE_URL=https://&lt;machine&gt;.&lt;tailnet&gt;.ts.net</code> &mdash; or a real domain with TLS.
       </div>
       <h3>Calendars to show</h3>
       <p class="muted">Tick the calendars to show and pick their type: <b>Event</b> gets a teal dot on the tablet, <b>Critical</b> gets a grey dot.</p>
