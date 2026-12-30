@@ -31,6 +31,12 @@
 - [x] Tablet UI fixes from user feedback: removed top-right donut/"Events / Holidays" legend and the coral burst logo; replaced header-right with a live clock (tablet local time, 24h or 12h per display config, minute-aligned updates) plus Hijri range; bundled and applied Faruma (`frontend-svc/fonts/faruma.ttf`) for Dhivehi month/weekday names; enlarged weekday Thaana labels.
 - [x] Automatic day/night theme: light mode during the day, dark mode at night. Driven by the tablet's local clock on each minute tick, with a night window (default 19:00–06:00, supports wrap-around) plus optional `night_mode` on/off. Dark palette for header, weekday bar, grid, hairlines, day states, event box/today circle, prayer button and both modals; event colors lightened automatically when dark at night. Configurable in admin Display section (`night_mode`, `night_start`, `night_end`); existing config files pick up the new defaults automatically. Verified admin config API/merge/public config + JS syntax.
 - [x] Header: Gregorian year now shown after the Dhivehi month name (e.g. `ޖެނުއަރީ 2026`), in the same coral title block; uses the displayed month's year so swiping across December/January updates it.
+- [x] Calendar refinements per user request:
+  - Holidays: small coral dot beside the date instead of an inline label; tapping a date still shows the holiday name in the day popup; added a month-holidays list below the grid (consecutive same-name days grouped into a range like `09–15 Mar · Ramadan Holiday`, scrollable if many; `No public holidays this month` when none).
+  - Past days: content faded to 45% opacity (cell hairlines unaffected); strike kept thin (0.11vh).
+  - Today: coral circle now drawn as an absolutely positioned pseudo-element behind the number, so the date/Hijri positions never shift.
+  - Hijri month-start names: darker (`#55555F`) and bold (700) with slightly larger size; dark-mode variants included.
+  - Layout: grid reduced 67vh→61vh and a 6vh holidays strip added between grid and footer (fixed heights, no layout jump); cell paddings tightened so 6-week months fit.
 - [ ] Rebuild `frontend-svc` (and `admin-svc` if not already rebuilt for night-mode settings) in Portainer (or `docker compose up -d --build frontend-svc admin-svc`) to apply UI/theme changes; configure admin (password, PUBLIC_BASE_URL, Google OAuth), test on tablet.
 
 ## Remaining / notes for next session

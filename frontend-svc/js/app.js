@@ -9,6 +9,10 @@
     "January", "February", "March", "April", "May", "June",
     "July", "August", "September", "October", "November", "December"
   ];
+  var MONTHS_SHORT = [
+    "Jan", "Feb", "Mar", "Apr", "May", "Jun",
+    "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"
+  ];
   var MONTHS_DV = [
     "ޖެނުއަރީ", "ފެބްރުއަރީ", "މާރިޗު", "އޭޕްރީލް", "މޭ", "ޖޫން",
     "ޖުލައި", "އޯގަސްޓް", "ސެޕްޓެމްބަރު", "އޮކްޓޯބަރު", "ނޮވެމްބަރު", "ޑިސެމްބަރު"
@@ -457,6 +461,7 @@
     }
 
     renderGrid(data);
+    renderHolidayList(data);
     applyModules();
   }
 
@@ -515,10 +520,10 @@
         num.textContent = pad2(day.day);
         main.appendChild(num);
         if (holidayName) {
-          var label = document.createElement("span");
-          label.className = "day-label";
-          label.textContent = holidayName;
-          main.appendChild(label);
+          var hdot = document.createElement("span");
+          hdot.className = "holiday-dot";
+          hdot.setAttribute("aria-hidden", "true");
+          main.appendChild(hdot);
         }
         cell.appendChild(main);
 
@@ -539,6 +544,58 @@
       }
       grid.appendChild(row);
     }
+  }
+
+  function renderHolidayList(data) {
+    var el = $("holiday-list");
+    if (!el) return;
+    el.innerHTML = "";
+    if (!state.config.modules.holidays) return;
+    var holidays = state.holidays || {};
+    var prefix = data.year + "-" + pad2(data.month) + "-";
+    var entries = [];
+    Object.keys(holidays).forEach(function (d) {
+      if (d.indexOf(prefix) !== 0) return;
+      var day = parseInt(d.slice(prefix.length), 10);
+      if (isNaN(day)) return;
+      entries.push({ day: day, name: holidays[d] });
+    });
+    entries.sort(function (a, b) { return a.day - b.day; });
+
+    if (!entries.length) {
+      var empty = document.createElement("div");
+      empty.className = "holiday-empty";
+      empty.textContent = "No public holidays this month";
+      el.appendChild(empty);
+      return;
+    }
+
+    var groups = [];
+    entries.forEach(function (e) {
+      var last = groups.length ? groups[groups.length - 1] : null;
+      if (last && last.name === e.name && e.day === last.end + 1) {
+        last.end = e.day;
+      } else {
+        groups.push({ start: e.day, end: e.day, name: e.name });
+      }
+    });
+
+    var mon = MONTHS_SHORT[data.month - 1];
+    groups.forEach(function (g) {
+      var item = document.createElement("span");
+      item.className = "holiday-entry";
+      var dot = document.createElement("i");
+      dot.className = "hdot";
+      dot.setAttribute("aria-hidden", "true");
+      var date = document.createElement("b");
+      date.textContent = (g.start === g.end ? pad2(g.start) : pad2(g.start) + "\u2013" + pad2(g.end)) + " " + mon;
+      var name = document.createElement("span");
+      name.textContent = g.name;
+      item.appendChild(dot);
+      item.appendChild(date);
+      item.appendChild(name);
+      el.appendChild(item);
+    });
   }
 
   // ------------------------------------------------------------ modals
