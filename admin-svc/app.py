@@ -61,7 +61,13 @@ DEFAULT_CONFIG = {
             "en.mv%23holiday@group.v.calendar.google.com/public/basic.ics"
         )
     },
-    "display": {"time_24h": True, "strike_passed_days": False},
+    "display": {
+        "time_24h": True,
+        "strike_passed_days": False,
+        "night_mode": True,
+        "night_start": "19:00",
+        "night_end": "06:00",
+    },
 }
 
 app = FastAPI(title="admin-svc")
@@ -218,6 +224,9 @@ async def public_config():
         "display": {
             "time_24h": bool(cfg["display"].get("time_24h", True)),
             "strike_passed_days": bool(cfg["display"].get("strike_passed_days", False)),
+            "night_mode": bool(cfg["display"].get("night_mode", True)),
+            "night_start": _valid_time(cfg["display"].get("night_start"), "19:00"),
+            "night_end": _valid_time(cfg["display"].get("night_end"), "06:00"),
         },
     }
 
@@ -232,6 +241,14 @@ async def get_admin_config():
             "google": _google_meta(),
         },
     }
+
+
+def _valid_time(value, default=None) -> str | None:
+    if isinstance(value, str) and len(value) == 5 and value[2] == ":":
+        hh, mm = value[:2], value[3:]
+        if hh.isdigit() and mm.isdigit() and 0 <= int(hh) <= 23 and 0 <= int(mm) <= 59:
+            return value
+    return default
 
 
 def _apply_config_patch(patch: dict, cfg: dict) -> dict:
@@ -265,9 +282,12 @@ def _apply_config_patch(patch: dict, cfg: dict) -> dict:
             cfg["holidays"]["ics_url"] = url.strip()
 
     if "display" in patch and isinstance(patch["display"], dict):
-        for key in ("time_24h", "strike_passed_days"):
+        for key in ("time_24h", "strike_passed_days", "night_mode"):
             if key in patch["display"]:
                 cfg["display"][key] = bool(patch["display"][key])
+        for key in ("night_start", "night_end"):
+            if key in patch["display"] and _valid_time(patch["display"][key]):
+                cfg["display"][key] = patch["display"][key]
 
     return cfg
 

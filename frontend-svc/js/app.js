@@ -31,7 +31,13 @@
   function defaultConfig() {
     return {
       modules: { google_calendar: true, prayer_times: true, holidays: true },
-      display: { time_24h: true, strike_passed_days: false }
+      display: {
+        time_24h: true,
+        strike_passed_days: false,
+        night_mode: true,
+        night_start: "19:00",
+        night_end: "06:00"
+      }
     };
   }
 
@@ -48,7 +54,8 @@
     modal: null,
     loadSeq: 0,
     suppressClickUntil: 0,
-    clockTimer: null
+    clockTimer: null,
+    isNight: null
   };
 
   function $(id) { return document.getElementById(id); }
@@ -80,6 +87,10 @@
     try { localStorage.setItem(key, JSON.stringify(value)); } catch (e) { /* ignore */ }
   }
 
+  function validTime(value, fallback) {
+    return (typeof value === "string" && /^([01][0-9]|2[0-3]):[0-5][0-9]$/.test(value)) ? value : fallback;
+  }
+
   function mergeConfig(cfg) {
     var out = defaultConfig();
     if (cfg && cfg.modules) {
@@ -90,6 +101,9 @@
     if (cfg && cfg.display) {
       out.display.time_24h = cfg.display.time_24h !== false;
       out.display.strike_passed_days = cfg.display.strike_passed_days === true;
+      out.display.night_mode = cfg.display.night_mode !== false;
+      out.display.night_start = validTime(cfg.display.night_start, "19:00");
+      out.display.night_end = validTime(cfg.display.night_end, "06:00");
     }
     return out;
   }
@@ -180,25 +194,75 @@
     }, 30000);
   }
 
-  // ------------------------------------------------------------ clock
+  // ------------------------------------------------------------ clock + theme
+
+  function parseMinutes(hhmm) {
+    var parts = String(hhmm || "").split(":");
+    var h = parseInt(parts[0], 10);
+    var m = parseInt(parts[1], 10);
+    if (isNaN(h) || isNaN(m)) return 0;
+    return h * 60 + m;
+  }
+
+  function isNightNow() {
+    var d = (state.config && state.config.display) || {};
+    if (d.night_mode === false) return false;
+    var start = parseMinutes(d.night_start || "19:00");
+    var end = parseMinutes(d.night_end || "06:00");
+    if (start === end) return false;
+    var now = new Date();
+    var mins = now.getHours() * 60 + now.getMinutes();
+    if (start < end) return mins >= start && mins < end;
+    return mins >= start || mins < end;
+  }
+
+  function syncTheme() {
+    var night = isNightNow();
+    if (night === state.isNight) return false;
+    state.isNight = night;
+    var root = document.documentElement;
+    if (night) root.classList.add("theme-dark");
+    else root.classList.remove("theme-dark");
+    var meta = document.querySelector('meta[name="theme-color"]');
+    if (meta) meta.setAttribute("content", night ? "#15171C" : "#ffffff");
+    return true;
+  }
+
+  function adjustEventColor(color) {
+    if (!state.isNight) return color || "#5BB8BD";
+    if (!color || color.charAt(0) !== "#" || color.length !== 7) return color || "#8FD3D6";
+    var r = parseInt(color.substr(1, 2), 16);
+    var g = parseInt(color.substr(3, 2), 16);
+    var b = parseInt(color.substr(5, 2), 16);
+    if (isNaN(r) || isNaN(g) || isNaN(b)) return color;
+    var lum = (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255;
+    if (lum >= 0.42) return color;
+    function lighten(c) { return Math.round(c + (255 - c) * 0.55); }
+    function hex(c) { var h = c.toString(16); return h.length < 2 ? "0" + h : h; }
+    return "#" + hex(lighten(r)) + hex(lighten(g)) + hex(lighten(b));
+  }
 
   function updateClock() {
     var el = $("clock");
-    if (!el) return;
-    var now = new Date();
-    var h = now.getHours();
-    var m = pad2(now.getMinutes());
-    var use24 = !(state.config && state.config.display && state.config.display.time_24h === false);
-    var text;
-    if (use24) {
-      text = pad2(h) + ":" + m;
-    } else {
-      var suffix = h >= 12 ? "PM" : "AM";
-      var h12 = h % 12;
-      if (h12 === 0) h12 = 12;
-      text = h12 + ":" + m + " " + suffix;
+    if (el) {
+      var now = new Date();
+      var h = now.getHours();
+      var m = pad2(now.getMinutes());
+      var use24 = !(state.config && state.config.display && state.config.display.time_24h === false);
+      var text;
+      if (use24) {
+        text = pad2(h) + ":" + m;
+      } else {
+        var suffix = h >= 12 ? "PM" : "AM";
+        var h12 = h % 12;
+        if (h12 === 0) h12 = 12;
+        text = h12 + ":" + m + " " + suffix;
+      }
+      el.textContent = text;
     }
-    el.textContent = text;
+    if (syncTheme() && state.monthData) {
+      renderGrid(state.monthData);
+    }
   }
 
   function scheduleClock() {
@@ -439,7 +503,7 @@
         note.className = "day-note";
         if (events.length) {
           note.textContent = events[0].title + (events.length > 1 ? " +" + (events.length - 1) : "");
-          note.style.color = events[0].color || "#5BB8BD";
+          note.style.color = adjustEventColor(events[0].color || "#5BB8BD");
         }
         cell.appendChild(note);
 
@@ -530,7 +594,7 @@
 
         var bar = document.createElement("span");
         bar.className = "event-bar";
-        bar.style.background = ev.color || "#5BB8BD";
+        bar.style.background = adjustEventColor(ev.color || "#5BB8BD");
 
         var time = document.createElement("span");
         time.className = "event-time";
