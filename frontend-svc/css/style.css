@@ -170,6 +170,36 @@ button { font-family: inherit; }
 .weekday.weekend .dv,
 .weekday.weekend .en { color: #E8503A; }
 
+/* ------------------------------------------------------------ month switch animation */
+@-webkit-keyframes monthSwipeUp {
+  from { opacity: 0; -webkit-transform: translate3d(0, 6vh, 0); transform: translate3d(0, 6vh, 0); }
+  to { opacity: 1; -webkit-transform: translate3d(0, 0, 0); transform: translate3d(0, 0, 0); }
+}
+@keyframes monthSwipeUp {
+  from { opacity: 0; -webkit-transform: translate3d(0, 6vh, 0); transform: translate3d(0, 6vh, 0); }
+  to { opacity: 1; -webkit-transform: translate3d(0, 0, 0); transform: translate3d(0, 0, 0); }
+}
+@-webkit-keyframes monthSwipeDown {
+  from { opacity: 0; -webkit-transform: translate3d(0, -6vh, 0); transform: translate3d(0, -6vh, 0); }
+  to { opacity: 1; -webkit-transform: translate3d(0, 0, 0); transform: translate3d(0, 0, 0); }
+}
+@keyframes monthSwipeDown {
+  from { opacity: 0; -webkit-transform: translate3d(0, -6vh, 0); transform: translate3d(0, -6vh, 0); }
+  to { opacity: 1; -webkit-transform: translate3d(0, 0, 0); transform: translate3d(0, 0, 0); }
+}
+body.month-swipe-up .title-block,
+body.month-swipe-up #grid,
+body.month-swipe-up .bottom-bar {
+  -webkit-animation: monthSwipeUp 0.32s cubic-bezier(0.22, 0.8, 0.32, 1) both;
+  animation: monthSwipeUp 0.32s cubic-bezier(0.22, 0.8, 0.32, 1) both;
+}
+body.month-swipe-down .title-block,
+body.month-swipe-down #grid,
+body.month-swipe-down .bottom-bar {
+  -webkit-animation: monthSwipeDown 0.32s cubic-bezier(0.22, 0.8, 0.32, 1) both;
+  animation: monthSwipeDown 0.32s cubic-bezier(0.22, 0.8, 0.32, 1) both;
+}
+
 /* ------------------------------------------------------------ date grid */
 .grid {
   display: table;

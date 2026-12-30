@@ -63,6 +63,7 @@
     loadSeq: 0,
     suppressClickUntil: 0,
     clockTimer: null,
+    monthAnimTimer: null,
     isNight: null
   };
 
@@ -380,13 +381,14 @@
     prefetchMonth(nextY, nextM);
   }
 
-  function loadMonth(year, month) {
+  function loadMonth(year, month, swipeDir) {
     var now = new Date();
     var ty = year || now.getFullYear();
     var tm = month || (now.getMonth() + 1);
     var url = "/api/calendar/month?year=" + ty + "&month=" + tm;
     var seq = ++state.loadSeq;
     var cached = storageGet("mc:month:" + ty + "-" + pad2(tm));
+    var didShow = false;
 
     // Show the saved copy immediately (keeps swiping snappy); refresh in background.
     if (cached && cached.days) {
@@ -394,6 +396,8 @@
       applyCachedHolidays(ty);
       applyCachedMoe(ty);
       render();
+      didShow = true;
+      animateMonth(swipeDir);
     }
 
     return fetchJSON(url, 10000).then(function (data) {
@@ -403,6 +407,7 @@
       loadHolidays(data.year);
       loadMoe(data.year);
       render();
+      if (!didShow) animateMonth(swipeDir);
       prefetchNeighbors(data.year, data.month);
       return data;
     }).catch(function () {
@@ -417,9 +422,11 @@
         applyCachedHolidays(ty);
         applyCachedMoe(ty);
         render();
+        animateMonth(swipeDir);
       } else if (!state.monthData) {
         buildFallbackMonth(ty, tm);
         render();
+        animateMonth(swipeDir);
       }
       checkHealth();
     });
@@ -506,13 +513,29 @@
 
   function moeColor() { return state.isNight ? MOE_COLOR_DARK : MOE_COLOR; }
 
+  function animateMonth(direction) {
+    if (!direction) return;
+    var cls = direction > 0 ? "month-swipe-up" : "month-swipe-down";
+    var body = document.body;
+    body.classList.remove("month-swipe-up");
+    body.classList.remove("month-swipe-down");
+    // Force a reflow so the animation restarts even on rapid swipes.
+    void body.offsetWidth;
+    body.classList.add(cls);
+    if (state.monthAnimTimer) clearTimeout(state.monthAnimTimer);
+    state.monthAnimTimer = setTimeout(function () {
+      body.classList.remove(cls);
+      state.monthAnimTimer = null;
+    }, 380);
+  }
+
   function changeMonth(delta) {
     if (!state.year || !state.month) return;
     var y = state.year;
     var m = state.month + delta;
     if (m < 1) { m = 12; y--; }
     if (m > 12) { m = 1; y++; }
-    loadMonth(y, m);
+    loadMonth(y, m, delta > 0 ? 1 : -1);
   }
 
   // ------------------------------------------------------------ rendering
