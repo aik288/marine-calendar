@@ -1083,7 +1083,12 @@
           adjustEventColor(ev.color || "#5BB8BD"));
       });
       moeEvents.forEach(function (ev) {
-        appendModalEvent(body, ev.title || "(untitled)", ev.type || "Academic", "", state.isNight ? MOE_COLOR_DARK : MOE_COLOR);
+        var chip = document.createElement("div");
+        chip.className = "modal-holiday";
+        chip.style.background = (state.isNight ? "rgba(173, 227, 154, 0.22)" : "rgba(152, 208, 124, 0.18)");
+        chip.style.color = state.isNight ? "#ADE39A" : "#98D07C";
+        chip.textContent = ev.title || "Academic event";
+        body.appendChild(chip);
       });
     }
 
