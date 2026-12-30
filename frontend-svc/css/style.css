@@ -304,10 +304,19 @@ button { font-family: inherit; }
   border-radius: 2px;
 }
 
-/* ------------------------------------------------------------ month holidays list */
+/* ------------------------------------------------------------ bottom area: month agenda + prayer button */
+.bottom-bar {
+  display: -webkit-flex;
+  display: flex;
+  -webkit-align-items: stretch;
+  align-items: stretch;
+  height: 13.2vh;
+}
 .holiday-list {
-  height: 6vh;
-  padding: 0.8vh 4vw 0.3vh 5vw;
+  -webkit-flex: 1;
+  flex: 1;
+  min-width: 0;
+  padding: 0.8vh 2vw 0.6vh 5vw;
   overflow-y: auto;
   -webkit-overflow-scrolling: touch;
 }
@@ -340,30 +349,40 @@ button { font-family: inherit; }
   padding-top: 0.3vh;
 }
 
-/* ------------------------------------------------------------ footer */
+/* ------------------------------------------------------------ prayer button (circular icon, right side) */
 .cal-footer {
-  height: 7.2vh;
+  -webkit-flex: none;
+  flex: none;
+  width: 14vw;
+  display: -webkit-flex;
   display: flex;
+  -webkit-align-items: center;
   align-items: center;
+  -webkit-justify-content: center;
   justify-content: center;
 }
 .prayer-btn {
+  display: -webkit-inline-flex;
   display: inline-flex;
+  -webkit-align-items: center;
   align-items: center;
+  -webkit-justify-content: center;
+  justify-content: center;
+  width: 8vh;
+  height: 8vh;
+  padding: 0;
   border: 1px solid #F0C7C0;
   background: #FFF6F4;
   color: #E8503A;
-  border-radius: 999px;
-  padding: 1vh 4vw;
-  font-size: 1.8vh;
-  font-weight: 700;
-  letter-spacing: 0.02em;
+  border-radius: 50%;
+  font-size: 0;
   cursor: pointer;
+  box-shadow: 0 0.5vh 1.4vh rgba(232, 80, 58, 0.12);
 }
 .prayer-btn svg {
-  width: 2.3vh;
-  height: 2.3vh;
-  margin-right: 1.6vw;
+  width: 4vh;
+  height: 4vh;
+  margin: 0;
 }
 .prayer-btn:active { background: #FCE7E3; }
 
@@ -551,6 +570,7 @@ html.theme-dark .prayer-btn {
   background: #2A1C19;
   border-color: #5B3029;
   color: #F26A55;
+  box-shadow: 0 0.5vh 1.4vh rgba(0, 0, 0, 0.35);
 }
 html.theme-dark .prayer-btn:active { background: #3A241F; }
 html.theme-dark .modal-backdrop { background: rgba(0, 0, 0, 0.62); }

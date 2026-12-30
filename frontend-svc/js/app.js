@@ -520,10 +520,11 @@
   function applyModules() {
     var mods = state.config.modules;
     var btn = $("prayer-btn");
+    var footer = btn ? btn.parentNode : null;
     if (mods.prayer_times) {
-      show(btn, true);
+      show(footer, true);
     } else {
-      show(btn, false);
+      show(footer, false);
       if (state.modal === "prayer") closeAllModals();
     }
   }

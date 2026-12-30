@@ -25,16 +25,17 @@
 
 <main id="grid" class="grid" aria-label="Month calendar"></main>
 
-<section id="holiday-list" class="holiday-list" aria-label="Holidays and events this month"></section>
+<div class="bottom-bar">
+  <section id="holiday-list" class="holiday-list" aria-label="Holidays and events this month"></section>
 
-<footer class="cal-footer">
-  <button id="prayer-btn" class="prayer-btn" type="button">
-    <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-      <path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"></path>
-    </svg>
-    Prayer Times
-  </button>
-</footer>
+  <footer class="cal-footer">
+    <button id="prayer-btn" class="prayer-btn" type="button" aria-label="Prayer Times" title="Prayer Times">
+      <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"></path>
+      </svg>
+    </button>
+  </footer>
+</div>
 
 <!-- Day events popup -->
 <div id="day-modal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="modal-date">
