@@ -667,6 +667,37 @@
       (ev.time || "") + "|" + (ev.location || "");
   }
 
+  function normalizeAgendaName(name) {
+    return String(name || "").replace(/\s+/g, " ").trim().toLowerCase();
+  }
+
+  function isoToDayNumber(iso) {
+    var p = String(iso || "").split("-");
+    if (p.length !== 3) return NaN;
+    return Math.floor(Date.UTC(parseInt(p[0], 10), parseInt(p[1], 10) - 1, parseInt(p[2], 10)) / 86400000);
+  }
+
+  function mergeNamedRanges(items, toDay) {
+    var list = items.slice().sort(function (a, b) {
+      var an = normalizeAgendaName(a.name), bn = normalizeAgendaName(b.name);
+      if (an !== bn) return an < bn ? -1 : 1;
+      if (a.start !== b.start) return a.start < b.start ? -1 : 1;
+      if (a.end !== b.end) return a.end < b.end ? -1 : 1;
+      return 0;
+    });
+    var out = [];
+    list.forEach(function (it) {
+      var last = out.length ? out[out.length - 1] : null;
+      if (last && normalizeAgendaName(last.name) === normalizeAgendaName(it.name) &&
+          toDay(it.start) <= toDay(last.end) + 1) {
+        if (toDay(it.end) > toDay(last.end)) last.end = it.end;
+      } else {
+        out.push({ start: it.start, end: it.end, name: it.name, type: it.type, order: it.order });
+      }
+    });
+    return out;
+  }
+
   function buildMonthAgenda(data) {
     var entries = [];
     var prefix = data.year + "-" + pad2(data.month) + "-";
@@ -697,19 +728,21 @@
     }
 
     if (state.config.modules.moe_calendar) {
+      var moeItems = [];
       (state.moe || []).forEach(function (ev) {
         if (!ev || !ev.start || !ev.end) return;
         if (ev.end < monthStart || ev.start > monthEnd) return;
-        var startDay = ev.start < monthStart ? 1 : parseInt(ev.start.slice(8, 10), 10);
-        var endDay = ev.end > monthEnd ? daysInMonth : parseInt(ev.end.slice(8, 10), 10);
+        var ms = ev.start < monthStart ? monthStart : ev.start;
+        var me = ev.end > monthEnd ? monthEnd : ev.end;
+        if (me < ms) return;
+        moeItems.push({ start: ms, end: me, name: ev.title || "Academic event", type: "moe", order: 1 });
+      });
+      moeItems = mergeNamedRanges(moeItems, isoToDayNumber);
+      moeItems.forEach(function (it) {
+        var startDay = parseInt(it.start.slice(8, 10), 10);
+        var endDay = parseInt(it.end.slice(8, 10), 10);
         if (isNaN(startDay) || isNaN(endDay) || endDay < startDay) return;
-        entries.push({
-          start: startDay,
-          end: endDay,
-          name: ev.title || "Academic event",
-          type: "moe",
-          order: 1
-        });
+        entries.push({ start: startDay, end: endDay, name: it.name, type: "moe", order: 1 });
       });
     }
 
@@ -723,7 +756,9 @@
         var evs = dayObj.events || [];
         for (var i = 0; i < evs.length; i++) {
           var ev = evs[i];
+          if (!ev.critical) continue;
           var key = calendarEventKey(ev);
+          if (seen[key]) continue;
           seen[key] = true;
           var g = open[key];
           if (g && g.end === day - 1) {
@@ -733,8 +768,8 @@
               start: day,
               end: day,
               name: ev.title || "(untitled)",
-              type: ev.critical ? "critical" : "event",
-              order: ev.critical ? 2 : 3
+              type: "critical",
+              order: 2
             };
             open[key] = g;
             groups.push(g);
@@ -744,6 +779,7 @@
           if (!seen[k]) delete open[k];
         });
       });
+      groups = mergeNamedRanges(groups, function (n) { return n; });
       entries = entries.concat(groups);
     }
 
@@ -771,7 +807,7 @@
     if (!entries.length) {
       var empty = document.createElement("div");
       empty.className = "holiday-empty";
-      empty.textContent = "No holidays or events this month";
+      empty.textContent = "No holidays or key events this month";
       el.appendChild(empty);
       return;
     }
