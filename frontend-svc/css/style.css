@@ -552,7 +552,7 @@ body.month-snap-back .bottom-bar {
 }
 .event-time {
   flex: none;
-  width: 15vw;
+  width: 20vw;
   font-size: 1.65vh;
   font-weight: 700;
   color: #7C7C86;

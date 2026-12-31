@@ -271,6 +271,16 @@ def _fmt_time(dt: datetime, time_24h: bool) -> str:
     return dt.strftime("%I:%M %p").lstrip("0")
 
 
+def _fmt_time_range(start: datetime, end: datetime, time_24h: bool) -> str:
+    if time_24h:
+        return f"{start.strftime('%H:%M')}\u2013{end.strftime('%H:%M')}"
+    s = start.strftime("%I:%M %p").lstrip("0")
+    e = end.strftime("%I:%M %p").lstrip("0")
+    if s[-2:] == e[-2:]:
+        return f"{s[:-3]}\u2013{e}"
+    return f"{s}\u2013{e}"
+
+
 def distribute_event(
     days: dict,
     *,
@@ -310,8 +320,10 @@ def distribute_event(
             d = date.fromisoformat(day_iso)
             if d < first_day or d > last_day:
                 continue
-            if d == first_day:
-                label = _fmt_time(s_local, time_24h) + (" →" if spans else "")
+            if not spans:
+                label = _fmt_time_range(s_local, e_local, time_24h)
+            elif d == first_day:
+                label = _fmt_time(s_local, time_24h) + " →"
             elif d == last_day and e_local.time() != dtime.min:
                 label = "until " + _fmt_time(e_local, time_24h)
             else:
