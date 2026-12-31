@@ -7,6 +7,7 @@ can be updated or restarted independently.
 Exposes:
   GET  /health
   GET  /api/config                        (public: module toggles + display prefs)
+  GET  /api/config/stream                 (SSE: instant config push to tablets)
   POST /api/admin/login | logout
   GET  /api/admin/session
   GET/PUT /api/admin/config
@@ -29,6 +30,7 @@ import os
 import tempfile
 import time
 import uuid
+from contextlib import asynccontextmanager
 from pathlib import Path
 from urllib.parse import quote, urlencode
 
@@ -86,9 +88,6 @@ DEFAULT_CONFIG = {
     },
 }
 
-app = FastAPI(title="admin-svc")
-
-
 # --------------------------------------------------------------------------- SSE broadcast for tablet config push
 _config_subscribers: set[asyncio.Queue] = set()
 
@@ -96,7 +95,7 @@ _config_subscribers: set[asyncio.Queue] = set()
 async def _config_broadcaster() -> None:
     """Background task to keep SSE connections alive with heartbeats."""
     while True:
-        await asyncio.sleep(30)
+        await asyncio.sleep(25)
         for q in list(_config_subscribers):
             try:
                 q.put_nowait({"type": "heartbeat"})
@@ -112,6 +111,22 @@ def _broadcast_config_change() -> None:
             q.put_nowait(payload)
         except Exception:
             _config_subscribers.discard(q)
+
+
+@asynccontextmanager
+async def _lifespan(_app):
+    task = asyncio.create_task(_config_broadcaster())
+    try:
+        yield
+    finally:
+        task.cancel()
+        try:
+            await task
+        except asyncio.CancelledError:
+            pass
+
+
+app = FastAPI(title="admin-svc", lifespan=_lifespan)
 
 
 @app.get("/api/config/stream")
@@ -132,13 +147,14 @@ async def config_stream(request: Request):
         finally:
             _config_subscribers.discard(q)
 
-    return StreamingResponse(event_gen(), media_type="text/event-stream")
-
-
-# Start heartbeat task
-@app.on_event("startup")
-async def _startup():
-    asyncio.create_task(_config_broadcaster())
+    return StreamingResponse(
+        event_gen(),
+        media_type="text/event-stream",
+        headers={
+            "Cache-Control": "no-cache, no-transform",
+            "X-Accel-Buffering": "no",
+        },
+    )
 
 
 # --------------------------------------------------------------------------- files
@@ -383,9 +399,20 @@ def _apply_config_patch(patch: dict, cfg: dict) -> dict:
             v = str(patch["display"].get("theme_override") or "auto").lower()
             if v in ("auto", "light", "dark"):
                 cfg["display"]["theme_override"] = v
-        for key in ("refresh_nonce", "jump_month", "jump_nonce"):
+        for key in ("refresh_nonce", "jump_nonce"):
             if key in patch["display"]:
                 cfg["display"][key] = str(patch["display"].get(key) or "")
+        if "jump_month" in patch["display"]:
+            jm = str(patch["display"].get("jump_month") or "").strip()
+            if jm and not (
+                len(jm) == 7
+                and jm[4] == "-"
+                and jm[:4].isdigit()
+                and jm[5:7].isdigit()
+                and 1 <= int(jm[5:7]) <= 12
+            ):
+                raise HTTPException(status_code=400, detail="jump_month must be YYYY-MM")
+            cfg["display"]["jump_month"] = jm
 
     return cfg
 

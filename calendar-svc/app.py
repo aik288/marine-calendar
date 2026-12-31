@@ -30,6 +30,8 @@ DATA_DIR = Path(os.environ.get("DATA_DIR", "/data"))
 CONFIG_PATH = DATA_DIR / "config.json"
 CREDS_PATH = DATA_DIR / "google_credentials.json"
 TOKEN_PATH = DATA_DIR / "google_token.json"
+HOLIDAYS_SVC_URL = os.environ.get("HOLIDAYS_SVC_URL", "http://holidays-svc:8000").rstrip("/")
+MOE_SVC_URL = os.environ.get("MOE_SVC_URL", "http://moe-svc:8000").rstrip("/")
 TZ = ZoneInfo("Indian/Maldives")
 
 HIJRI_MONTHS_AR = [
@@ -50,7 +52,12 @@ HIJRI_MONTHS_AR = [
 PALETTE = ["#E8503A", "#5BB8BD", "#3A3A42", "#D98E04", "#7A5AA6", "#2F7D6D"]
 
 DEFAULT_CONFIG = {
-    "modules": {"google_calendar": True, "prayer_times": True, "holidays": True},
+    "modules": {
+        "google_calendar": True,
+        "prayer_times": True,
+        "holidays": True,
+        "moe_calendar": True,
+    },
     "google": {
         "calendar_ids": ["primary"],
         "critical_calendar_ids": [],
@@ -477,7 +484,7 @@ def _build_agenda(days: dict, holidays: dict, moe_events: list, year: int, month
         if me < ms:
             continue
         moe_items.append({"start": ms, "end": me, "name": ev.get("title") or "Academic event", "type": "moe", "order": 1})
-    moe_items.sort(key=lambda x: (x["start"], x["end"], (x.get("name") or "").lower()))
+    moe_items.sort(key=lambda x: ((x.get("name") or "").strip().lower(), x["start"], x["end"]))
     moe_merged = []
     for it in moe_items:
         last = moe_merged[-1] if moe_merged else None
@@ -677,13 +684,30 @@ _refreshing_keys: set = set()
 
 
 def _data_sig() -> str:
-    """Fingerprint of the settings that affect month data (config + Google auth)."""
+    """Fingerprint of only the settings that actually affect month data.
+
+    Display-only fields (theme, night schedule, refresh/jump nonces) are
+    deliberately excluded so changing the tablet theme or pressing a control
+    does not invalidate every cached month and trigger Google refetches.
+    """
     cfg = _read_json(CONFIG_PATH, {}) or {}
     creds = _read_json(CREDS_PATH, {}) or {}
     token = _read_json(TOKEN_PATH, {}) or {}
+    modules = cfg.get("modules") or {}
+    display = cfg.get("display") or {}
+    data_cfg = {
+        "modules": {
+            k: bool(modules.get(k, True))
+            for k in ("google_calendar", "holidays", "moe_calendar")
+        },
+        "google": cfg.get("google") or {},
+        "holidays": cfg.get("holidays") or {},
+        "time_24h": bool(display.get("time_24h", True)),
+        "strike_passed_days": bool(display.get("strike_passed_days", False)),
+    }
     payload = json.dumps(
         [
-            cfg,
+            data_cfg,
             creds.get("client_id"),
             creds.get("client_secret"),
             token.get("refresh_token"),
@@ -695,30 +719,62 @@ def _data_sig() -> str:
     return hashlib.sha256(payload.encode("utf-8")).hexdigest()
 
 
+def _hijri_range(days_list: list) -> str:
+    if not days_list:
+        return ""
+    first_h = days_list[0].get("hijri")
+    last_h = days_list[-1].get("hijri")
+    if not first_h or not last_h:
+        return ""
+    if first_h["month"] == last_h["month"] and first_h["year"] == last_h["year"]:
+        return f'{HIJRI_MONTHS_AR[first_h["month"] - 1]} {first_h["year"]}'
+    if first_h["year"] == last_h["year"]:
+        return (
+            f'{HIJRI_MONTHS_AR[first_h["month"] - 1]} \u2013 '
+            f'{HIJRI_MONTHS_AR[last_h["month"] - 1]} {last_h["year"]}'
+        )
+    return (
+        f'{HIJRI_MONTHS_AR[first_h["month"] - 1]} {first_h["year"]} \u2013 '
+        f'{HIJRI_MONTHS_AR[last_h["month"] - 1]} {last_h["year"]}'
+    )
+
+
 async def _compute_month(y: int, m: int) -> dict:
     now = datetime.now(TZ)
     first = date(y, m, 1)
     last = date(y, m, monthrange(y, m)[1])
     days = _build_days(y, m)
     cfg = load_config()
+    modules = cfg["modules"]
     warnings = []
 
-    if cfg["modules"].get("google_calendar", True):
+    if modules.get("google_calendar", True):
         await _add_google_events(days, first, last, cfg, warnings)
         await _add_subscription_events(days, first, last, cfg, warnings)
+
+    holidays, moe_events = await asyncio.gather(
+        _fetch_holidays(y) if modules.get("holidays", True) else asyncio.sleep(0, result={}),
+        _fetch_moe(y) if modules.get("moe_calendar", True) else asyncio.sleep(0, result=[]),
+    )
 
     _finalize_days(days)
 
     strike_passed = bool(cfg["display"].get("strike_passed_days", False))
     today_iso = now.date().isoformat()
+    days_list = list(days.values())
 
     return {
         "year": y,
         "month": m,
         "today": today_iso,
-        "days": list(days.values()),
+        "days": days_list,
         "warnings": warnings,
         "strike_passed": strike_passed,
+        "hijri_range": _hijri_range(days_list),
+        "agenda": _build_agenda(days, holidays, moe_events, y, m),
+        "day_classes": _build_day_classes(
+            days, holidays, moe_events, y, m, today_iso, strike_passed
+        ),
     }
 
 
@@ -732,7 +788,22 @@ def _store_month(key, sig: str, data: dict) -> None:
 
 def _snapshot(entry: dict) -> dict:
     data = dict(entry["data"])
-    data["today"] = datetime.now(TZ).date().isoformat()
+    today_iso = datetime.now(TZ).date().isoformat()
+    data["today"] = today_iso
+    day_classes = data.get("day_classes")
+    if isinstance(day_classes, dict):
+        strike = bool(data.get("strike_passed", False))
+        adjusted = {}
+        for day_iso, cls_str in day_classes.items():
+            parts = [p for p in cls_str.split() if p not in ("today", "passed", "strike")]
+            if day_iso == today_iso:
+                parts.append("today")
+            elif day_iso < today_iso:
+                parts.append("passed")
+                if strike:
+                    parts.append("strike")
+            adjusted[day_iso] = " ".join(parts)
+        data["day_classes"] = adjusted
     return data
 
 
@@ -766,7 +837,7 @@ def _schedule_refresh(y: int, m: int) -> None:
 async def _fetch_holidays(year: int) -> dict:
     try:
         async with httpx.AsyncClient(timeout=10) as client:
-            resp = await client.get(f"http://holidays-svc:8000/api/holidays?year={year}")
+            resp = await client.get(f"{HOLIDAYS_SVC_URL}/api/holidays?year={year}")
             if resp.status_code == 200:
                 return resp.json().get("holidays", {})
     except Exception:
@@ -777,7 +848,7 @@ async def _fetch_holidays(year: int) -> dict:
 async def _fetch_moe(year: int) -> list:
     try:
         async with httpx.AsyncClient(timeout=15) as client:
-            resp = await client.get(f"http://moe-svc:8000/api/moe?year={year}")
+            resp = await client.get(f"{MOE_SVC_URL}/api/moe?year={year}")
             if resp.status_code == 200:
                 return resp.json().get("events", [])
     except Exception:
@@ -785,11 +856,11 @@ async def _fetch_moe(year: int) -> list:
     return []
 
 
-async def _get_month_data(y: int, m: int) -> dict:
+async def _get_month_data(y: int, m: int, force: bool = False) -> dict:
     key = (y, m)
     sig = _data_sig()
     entry = _month_cache.get(key)
-    if entry and entry["sig"] == sig:
+    if not force and entry and entry["sig"] == sig:
         if time.time() - entry["fetched_at"] > REFRESH_SECONDS:
             _schedule_refresh(y, m)
         return _snapshot(entry)
@@ -798,61 +869,11 @@ async def _get_month_data(y: int, m: int) -> dict:
     async with lock:
         sig = _data_sig()
         entry = _month_cache.get(key)
-        if entry and entry["sig"] == sig:
+        if not force and entry and entry["sig"] == sig:
             if time.time() - entry["fetched_at"] > REFRESH_SECONDS:
                 _schedule_refresh(y, m)
             return _snapshot(entry)
         data = await _compute_month(y, m)
-        
-        # Fetch holidays and MOE for agenda
-        cfg = load_config()
-        holidays = {}
-        if cfg["modules"].get("holidays", True):
-            holidays = await _fetch_holidays(y)
-        moe_events = []
-        if cfg["modules"].get("moe_calendar", True):
-            moe_events = await _fetch_moe(y)
-        
-        today_iso = data["today"]
-        strike_passed = data.get("strike_passed", False)
-        
-        # Build agenda
-        data["agenda"] = _build_agenda(
-            {d["date"]: d for d in data["days"]},
-            holidays,
-            moe_events,
-            y,
-            m,
-        )
-
-        # Build day classes
-        data["day_classes"] = _build_day_classes(
-            {d["date"]: d for d in data["days"]},
-            holidays,
-            moe_events,
-            y,
-            m,
-            today_iso,
-            strike_passed,
-        )
-        
-        # Hijri range
-        days_list = data["days"]
-        if days_list:
-            firstH = days_list[0].get("hijri")
-            lastH = days_list[-1].get("hijri")
-            if firstH and lastH:
-                if firstH["month"] == lastH["month"] and firstH["year"] == lastH["year"]:
-                    data["hijri_range"] = f'{HIJRI_MONTHS_AR[firstH["month"] - 1]} {firstH["year"]}'
-                elif firstH["year"] == lastH["year"]:
-                    data["hijri_range"] = f'{HIJRI_MONTHS_AR[firstH["month"] - 1]} \u2013 {HIJRI_MONTHS_AR[lastH["month"] - 1]} {lastH["year"]}'
-                else:
-                    data["hijri_range"] = f'{HIJRI_MONTHS_AR[firstH["month"] - 1]} {firstH["year"]} \u2013 {HIJRI_MONTHS_AR[lastH["month"] - 1]} {lastH["year"]}'
-            else:
-                data["hijri_range"] = ""
-        else:
-            data["hijri_range"] = ""
-        
         _store_month(key, sig, data)
         return _snapshot(_month_cache[key])
 
@@ -896,13 +917,17 @@ async def _refresh_loop() -> None:
 
 
 @app.get("/api/calendar/month")
-async def month(year: int = Query(None), month: int = Query(None)):
+async def month(
+    year: int = Query(None),
+    month: int = Query(None),
+    refresh: int = Query(0),
+):
     now = datetime.now(TZ)
     y = int(year) if year is not None else now.year
     m = int(month) if month is not None else now.month
     if not (1 <= m <= 12) or not (1900 <= y <= 2200):
         raise HTTPException(status_code=400, detail="invalid year/month")
-    return await _get_month_data(y, m)
+    return await _get_month_data(y, m, force=bool(refresh))
 
 
 @app.get("/internal/status")

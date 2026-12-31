@@ -59,13 +59,19 @@
     monthLoadedAt: 0,
     holidays: {},
     holidayYear: null,
+    holidayLoadedAt: 0,
     moe: [],
     moeYear: null,
+    moeLoadedAt: 0,
     today: null,
     healthTimer: null,
     configPollTimer: null,
     dataPollTimer: null,
     sseConn: null,
+    sseReconnectTimer: null,
+    sseRetryDelay: 3000,
+    prefetchedKey: null,
+    rendering: false,
     modal: null,
     loadSeq: 0,
     suppressClickUntil: 0,
@@ -89,6 +95,14 @@
 
   function toArabicDigits(value) {
     return String(value).replace(/[0-9]/g, function (d) { return ARABIC_DIGITS[+d]; });
+  }
+
+  function escapeHtml(value) {
+    return String(value == null ? "" : value)
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;");
   }
 
   function isoLocal(dt) {
@@ -219,45 +233,95 @@
     }, 30000);
   }
 
-  function connectConfigSSE() {
-    if (state.sseConn) return;
-    var url = "/api/config/stream";
-    try {
-      var es = new EventSource(url);
-      state.sseConn = es;
-      es.onmessage = function (ev) {
-        try {
-          var msg = JSON.parse(ev.data);
-          if (msg.type === "config") {
-            var prev = state.config;
-            state.config = mergeConfig(msg.config);
-            storageSet("mc:config", state.config);
-            syncTheme();
-            applyModules();
-            render();
-            applyRemoteCommands(prev, state.config);
-          }
-        } catch (e) { /* ignore parse errors */ }
-      };
-      es.onerror = function () {
-        // Connection failed/closed - will retry via fallback poll
-        if (state.sseConn) {
-          state.sseConn.close();
-          state.sseConn = null;
-        }
-      };
-    } catch (e) {
-      // EventSource not supported - fall back to polling
+  function modulesEqual(a, b) {
+    if (!a || !b) return false;
+    return a.google_calendar === b.google_calendar &&
+      a.prayer_times === b.prayer_times &&
+      a.holidays === b.holidays &&
+      a.moe_calendar === b.moe_calendar;
+  }
+
+  function handleConfigUpdate(rawCfg) {
+    var prev = state.config;
+    var next = mergeConfig(rawCfg);
+    var changed = JSON.stringify(prev) !== JSON.stringify(next);
+    state.config = next;
+    if (changed) storageSet("mc:config", next);
+    var modsChanged = !modulesEqual(prev.modules, next.modules);
+    if (modsChanged) {
+      state.holidays = {};
+      state.holidayYear = null;
+      state.holidayLoadedAt = 0;
+      state.moe = [];
+      state.moeYear = null;
+      state.moeLoadedAt = 0;
+      state.prefetchedKey = null;
+    }
+    if (changed) {
+      syncTheme();
+      applyModules();
+    }
+    var handled = applyRemoteCommands(next);
+    if (changed || handled) render();
+    if (modsChanged && !handled && state.year && state.month) {
+      loadMonth(state.year, state.month);
     }
   }
 
+  function scheduleSseReconnect() {
+    if (state.sseReconnectTimer || typeof EventSource === "undefined") return;
+    var delay = state.sseRetryDelay || 3000;
+    state.sseReconnectTimer = setTimeout(function () {
+      state.sseReconnectTimer = null;
+      connectConfigSSE();
+    }, delay);
+    state.sseRetryDelay = Math.min(delay * 2, 30000);
+  }
+
+  function connectConfigSSE() {
+    if (state.sseConn) return;
+    if (typeof EventSource === "undefined") return;
+    if (state.sseReconnectTimer) {
+      clearTimeout(state.sseReconnectTimer);
+      state.sseReconnectTimer = null;
+    }
+    var es;
+    try {
+      es = new EventSource("/api/config/stream");
+    } catch (e) {
+      scheduleSseReconnect();
+      return;
+    }
+    state.sseConn = es;
+    es.onopen = function () {
+      state.sseRetryDelay = 3000;
+    };
+    es.onmessage = function (ev) {
+      try {
+        var msg = JSON.parse(ev.data);
+        if (msg && msg.type === "config" && msg.config) {
+          handleConfigUpdate(msg.config);
+        }
+      } catch (e) { /* ignore parse errors */ }
+    };
+    es.onerror = function () {
+      if (state.sseConn === es) {
+        try { es.close(); } catch (e) { /* ignore */ }
+        state.sseConn = null;
+      }
+      // Fall back to a one-off poll now, then keep retrying SSE with backoff.
+      loadConfig();
+      scheduleSseReconnect();
+    };
+  }
+
   function scheduleConfigPoll() {
-    // SSE is primary; this is fallback only (every 60s)
+    // SSE is primary; this is fallback only (every 30s while disconnected)
     if (state.configPollTimer) clearInterval(state.configPollTimer);
     state.configPollTimer = setInterval(function () {
       if (document.visibilityState !== "visible") return;
       if (!state.sseConn) loadConfig(); // only poll if SSE not connected
-    }, 60000);
+    }, 30000);
   }
 
   function scheduleDataPoll() {
@@ -387,10 +451,12 @@
     if (state.holidayYear !== data.year) {
       state.holidays = {};
       state.holidayYear = null;
+      state.holidayLoadedAt = 0;
     }
     if (state.moeYear !== data.year) {
       state.moe = [];
       state.moeYear = null;
+      state.moeLoadedAt = 0;
     }
     storageSet("mc:month:" + data.year + "-" + pad2(data.month), data);
   }
@@ -417,6 +483,8 @@
     if (hc && hc.holidays) {
       state.holidays = hc.holidays;
       state.holidayYear = year;
+      // Cached copy is only for instant paint; network refresh still needed.
+      state.holidayLoadedAt = 0;
     }
   }
 
@@ -425,6 +493,7 @@
     if (mc && mc.events) {
       state.moe = mc.events;
       state.moeYear = year;
+      state.moeLoadedAt = 0;
     }
   }
 
@@ -447,13 +516,13 @@
     prefetchMonth(nextY, nextM);
   }
 
-  function loadMonth(year, month, swipeDir) {
+  function loadMonth(year, month, swipeDir, force) {
     var now = new Date();
     var ty = year || now.getFullYear();
     var tm = month || (now.getMonth() + 1);
-    var url = "/api/calendar/month?year=" + ty + "&month=" + tm;
+    var url = "/api/calendar/month?year=" + ty + "&month=" + tm + (force ? "&refresh=1" : "");
     var seq = ++state.loadSeq;
-    var cached = storageGet("mc:month:" + ty + "-" + pad2(tm));
+    var cached = force ? null : storageGet("mc:month:" + ty + "-" + pad2(tm));
     var didShow = false;
 
     // Show the saved copy immediately (keeps swiping snappy); refresh in background.
@@ -474,7 +543,11 @@
       loadMoe(data.year);
       render();
       if (!didShow) animateMonth(swipeDir);
-      prefetchNeighbors(data.year, data.month);
+      var monthKey = data.year + "-" + data.month;
+      if (state.prefetchedKey !== monthKey) {
+        state.prefetchedKey = monthKey;
+        prefetchNeighbors(data.year, data.month);
+      }
       return data;
     }).catch(function () {
       if (seq !== state.loadSeq) return;
@@ -498,10 +571,9 @@
     });
   }
 
-  function applyRemoteCommands(prevCfg, nextCfg) {
-    var prev = (prevCfg && prevCfg.display) || {};
+  function applyRemoteCommands(nextCfg) {
     var next = (nextCfg && nextCfg.display) || {};
-    var didJump = false;
+    var handled = false;
 
     var jumpNonce = String(next.jump_nonce || "");
     var jumpMonth = String(next.jump_month || "");
@@ -514,8 +586,8 @@
         var y = parseInt(m[1], 10);
         var mo = parseInt(m[2], 10);
         if (y >= 1900 && y <= 2200 && mo >= 1 && mo <= 12) {
-          didJump = true;
           loadMonth(y, mo);
+          handled = true;
         }
       }
     } else if (jumpNonce && !state.lastJumpNonce) {
@@ -527,40 +599,27 @@
     if (refreshNonce && refreshNonce !== lastRefresh) {
       state.lastRefreshNonce = refreshNonce;
       storageSet("mc:refresh_nonce", refreshNonce);
-      if (prevCfg) {
-        refreshAll();
-        return;
-      }
+      refreshAll();
+      handled = true;
     } else if (refreshNonce && !state.lastRefreshNonce) {
       state.lastRefreshNonce = refreshNonce;
     }
 
-    if (!didJump && prevCfg && prev.jump_month !== next.jump_month && next.jump_month) {
-      var m2 = /^([0-9]{4})-([0-9]{2})$/.exec(String(next.jump_month));
-      if (m2) loadMonth(parseInt(m2[1], 10), parseInt(m2[2], 10));
-    }
+    return handled;
   }
 
-  function loadConfig() {
-    if (state.sseConn) return Promise.resolve();
+  function loadConfig(force) {
+    if (state.sseConn && !force) return Promise.resolve();
     return fetchJSON("/api/config", 6000).then(function (cfg) {
-      var prev = state.config;
-      state.config = mergeConfig(cfg);
-      storageSet("mc:config", state.config);
-      syncTheme();
-      applyModules();
-      render();
-      applyRemoteCommands(prev, state.config);
+      handleConfigUpdate(cfg);
       return state.config;
     }).catch(function () {
       var cached = storageGet("mc:config");
       if (cached) {
-        var prev2 = state.config;
         state.config = mergeConfig(cached);
         syncTheme();
         applyModules();
         render();
-        applyRemoteCommands(prev2, state.config);
       }
     });
   }
@@ -568,28 +627,33 @@
   function refreshAll() {
     var clock = $("clock");
     if (clock) clock.classList.add("clock-refreshing");
-    // Clear all localStorage caches for current month/year
-    if (state.year && state.month) {
-      localStorage.removeItem("mc:month:" + state.year + "-" + pad2(state.month));
-    }
-    if (state.holidayYear) {
-      localStorage.removeItem("mc:holidays:" + state.holidayYear);
-    }
-    if (state.moeYear) {
-      localStorage.removeItem("mc:moe:" + state.moeYear);
-    }
-    localStorage.removeItem("mc:prayer");
-    localStorage.removeItem("mc:config");
-    localStorage.removeItem("mc:today");
-    // Force reload config and current month
-    state.config = defaultConfig();
+    // Clear cached data, keeping nonce markers so commands do not re-trigger.
+    try {
+      var removeKeys = [];
+      for (var i = 0; i < localStorage.length; i++) {
+        var key = localStorage.key(i);
+        if (key && key.indexOf("mc:") === 0 &&
+            key !== "mc:refresh_nonce" && key !== "mc:jump_nonce") {
+          removeKeys.push(key);
+        }
+      }
+      removeKeys.forEach(function (k) { localStorage.removeItem(k); });
+    } catch (e) { /* ignore */ }
     state.holidays = {};
     state.holidayYear = null;
+    state.holidayLoadedAt = 0;
     state.moe = [];
     state.moeYear = null;
+    state.moeLoadedAt = 0;
     state.today = null;
-    loadConfig();
-    loadMonth(state.year, state.month);
+    state.prefetchedKey = null;
+    // Fetch fresh config even when SSE is connected, and force fresh month data.
+    loadConfig(true);
+    if (state.year && state.month) {
+      loadMonth(state.year, state.month, 0, true);
+    } else {
+      loadMonth(null, null, 0, true);
+    }
     // Also reload prayer if modal is open
     if (state.modal === "prayer") openPrayerModal();
     setTimeout(function () {
@@ -601,13 +665,18 @@
     if (!state.config.modules.holidays) {
       state.holidays = {};
       state.holidayYear = year;
+      state.holidayLoadedAt = Date.now();
       return;
     }
-    if (state.holidayYear === year && Object.keys(state.holidays).length) return;
+    if (state.holidayYear === year && state.holidayLoadedAt &&
+        Date.now() - state.holidayLoadedAt < 300000) {
+      return;
+    }
     fetchJSON("/api/holidays?year=" + year, 8000).then(function (data) {
       if (state.year !== year) return;
       state.holidays = (data && data.holidays) || {};
       state.holidayYear = year;
+      state.holidayLoadedAt = Date.now();
       storageSet("mc:holidays:" + year, { holidays: state.holidays });
       render();
     }).catch(function () {
@@ -616,6 +685,7 @@
       if (cached && cached.holidays) {
         state.holidays = cached.holidays;
         state.holidayYear = year;
+        state.holidayLoadedAt = 0;
         render();
       }
     });
@@ -625,13 +695,18 @@
     if (!state.config.modules.moe_calendar) {
       state.moe = [];
       state.moeYear = year;
+      state.moeLoadedAt = Date.now();
       return;
     }
-    if (state.moeYear === year) return;
+    if (state.moeYear === year && state.moeLoadedAt &&
+        Date.now() - state.moeLoadedAt < 300000) {
+      return;
+    }
     fetchJSON("/api/moe?year=" + year, 10000).then(function (data) {
       if (state.year !== year) return;
       state.moe = (data && data.events) || [];
       state.moeYear = year;
+      state.moeLoadedAt = Date.now();
       storageSet("mc:moe:" + year, { events: state.moe });
       render();
     }).catch(function () {
@@ -640,10 +715,12 @@
       if (cached && cached.events) {
         state.moe = cached.events;
         state.moeYear = year;
+        state.moeLoadedAt = 0;
         render();
       } else {
         state.moe = [];
         state.moeYear = null;
+        state.moeLoadedAt = 0;
       }
     });
   }
@@ -768,17 +845,23 @@
   }
 
   function render() {
-    updateClock();
-    if (!state.monthData) return;
-    var data = state.monthData;
-    $("month-en").textContent = MONTHS_EN[data.month - 1];
-    $("month-dv-name").textContent = MONTHS_DV[data.month - 1];
-    $("month-year").textContent = data.year;
-    $("hijri-range").textContent = data.hijri_range || "";
+    if (state.rendering) return;
+    state.rendering = true;
+    try {
+      updateClock();
+      if (!state.monthData) return;
+      var data = state.monthData;
+      $("month-en").textContent = MONTHS_EN[data.month - 1];
+      $("month-dv-name").textContent = MONTHS_DV[data.month - 1];
+      $("month-year").textContent = data.year;
+      $("hijri-range").textContent = data.hijri_range || "";
 
-    renderGrid(data);
-    renderHolidayList(data);
-    applyModules();
+      renderGrid(data);
+      renderHolidayList(data);
+      applyModules();
+    } finally {
+      state.rendering = false;
+    }
   }
 
   function appendDot(cls) {
@@ -798,9 +881,11 @@
     while (cells.length % 7 !== 0) cells.push(null);
 
     var dayClasses = data.day_classes || {};
-    var hasServerClasses = !!data.day_classes;
     var today = state.today;
     var strikeOn = state.config.display && state.config.display.strike_passed_days === true;
+    var mods = state.config.modules || {};
+    var holidayOn = !!mods.holidays;
+    var googleOn = !!mods.google_calendar;
 
     var html = [];
     for (var r = 0; r < cells.length / 7; r++) {
@@ -811,6 +896,10 @@
           html.push('<div class="day-cell empty"></div>');
           continue;
         }
+        var moeEvents = moeEventsForDate(day.date);
+        var events = googleOn ? (day.events || []) : [];
+        var hasHoliday = holidayOn && !!(state.holidays && state.holidays[day.date]);
+
         var cls = dayClasses[day.date];
         if (!cls) {
           cls = "day-cell";
@@ -818,19 +907,17 @@
           if (weekend) cls += " weekend";
           if (today && day.date === today) cls += " today";
           else if (today && day.date < today) { cls += " passed"; if (strikeOn) cls += " strike"; }
-          if (state.holidays && state.holidays[day.date]) cls += " has-holiday";
-
-          if (moeEventsForDate(day.date).length) cls += " has-moe";
+          if (hasHoliday) cls += " has-holiday";
+          if (moeEvents.length) cls += " has-moe";
         }
 
         html.push('<div class="', cls, '" data-date="', day.date, '">');
 
         // day-note
-        var events = day.events || [];
         if (events.length) {
           var ev0 = events[0];
           html.push('<div class="day-note" style="color:', adjustEventColor(ev0.color || "#5BB8BD"), '">',
-            (ev0.title || "").replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;"), (events.length > 1 ? " +" + (events.length - 1) : ""), '</div>');
+            escapeHtml(ev0.title || ""), (events.length > 1 ? " +" + (events.length - 1) : ""), '</div>');
         } else {
           html.push('<div class="day-note"></div>');
         }
@@ -854,18 +941,13 @@
           html.push('<span class="hijri"></span>');
         }
 
-        // dots - backend includes has-moe class but we still need to render the actual dots
-        // For now, render dots based on events (backend doesn't send dot types)
+        // dots (indicators only)
         html.push('<span class="day-dots">');
-        var hasNormalEvent = false, hasCriticalEvent = false, hasHoliday = false;
+        var hasNormalEvent = false, hasCriticalEvent = false;
         for (i = 0; i < events.length; i++) {
           if (events[i].critical) hasCriticalEvent = true;
           else hasNormalEvent = true;
         }
-        // Check for holiday from state.holidays
-        if (state.holidays && state.holidays[day.date]) hasHoliday = true;
-        // MOE events
-        var moeEvents = moeEventsForDate(day.date);
         if (hasHoliday) html.push(appendDot("dot-holiday"));
         if (hasNormalEvent) html.push(appendDot("dot-event"));
         if (hasCriticalEvent) html.push(appendDot("dot-critical"));
@@ -1035,7 +1117,7 @@
       html.push('<span class="holiday-entry">');
       html.push('<i class="hdot dot-' + g.type + '" aria-hidden="true"></i>');
       html.push('<b>', (g.start === g.end ? pad2(g.start) : pad2(g.start) + "\u2013" + pad2(g.end)), ' ', mon, '</b>');
-      html.push('<span>', g.name, '</span>');
+      html.push('<span>', escapeHtml(g.name), '</span>');
       html.push('</span>');
     });
     el.innerHTML = html.join("");
@@ -1113,9 +1195,9 @@
       body.appendChild(chip);
     }
 
-    var events = day.events || [];
+    var events = state.config.modules.google_calendar ? (day.events || []) : [];
     var moeEvents = moeEventsForDate(day.date);
-    if (!events.length && !moeEvents.length) {
+    if (!events.length && !moeEvents.length && !holidayName) {
       var empty = document.createElement("div");
       empty.className = "modal-empty";
       empty.textContent = "No events on this day.";
@@ -1383,6 +1465,7 @@
     updateClock();
     scheduleClock();
     connectConfigSSE();
+    if (!state.sseConn) loadConfig();
     loadMonth(null, null);
     checkHealth();
     scheduleHealth();

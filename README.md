@@ -2,7 +2,7 @@
 
 A bilingual (Dhivehi / English) wall-calendar display for a **Huawei MediaPad T3 10 (AGS-W09)** tablet in portrait kiosk mode, backed by a small Docker stack you deploy with **Portainer**.
 
-- Recreates the printed "Marine Calendar" layout: coral month title + Thaana name (Faruma font) with the Gregorian year after it, live current-time clock + Hijri range in the header, Sunday-start grid, coral weekends, Hijri sub-dates (new Hijri month names darker/bolder), hand-drawn-style event boxes, a coral circle behind today's number, faded (45%) past days with a thin optional strike, and a hand-drawn-free CSS-only look (**no images**).
+- Recreates the printed "Marine Calendar" layout: coral month title + Thaana name (Faruma font) with the Gregorian year after it, live current-time clock + Hijri range in the header, Sunday-start grid, coral weekends, Hijri sub-dates (new Hijri month names darker/bolder), dots-only day indicators (no event outlines/boxes), a coral circle behind today's number, faded (45%) past days with a thin optional strike, and a hand-drawn-free CSS-only look (**no images**).
 - **Dots on dates** (in a small row beside the Hijri date, up to four per day, so they never collide with today's circle): coral `#E8503A` = public holiday, apple-green `#98D07C` = MOE academic-calendar event, teal `#5BB8BD` = event, grey `#9A9AA0` = critical event (all rendered as round dots). Below the grid, a month agenda lists only public holidays, critical calendar events (grey dot) and MOE academic events (green dot), sorted by date, with matching dots and consecutive/duplicate same-name events merged into a date range (e.g. `09–15 Mar Ramadan Holiday`). Standard/teal calendar events are not listed in the bottom agenda (they still appear in the grid and day popup).
 - Shows events from your **Google Calendar** (plus any ICS subscription calendars).
 - Shows **Maldives public holidays** from Google's "Holidays in Maldives" calendar.
@@ -50,7 +50,8 @@ Tablet ──► gateway:3862
              ├─ /api/prayer/*           → prayer-svc:8000
              ├─ /api/holidays           → holidays-svc:8000
              ├─ /api/moe                → moe-svc:8000
-             └─ /api/config             → admin-svc:8000
+             ├─ /api/config             → admin-svc:8000
+             └─ /api/config/stream      → admin-svc:8000 (SSE push)
 
 Admin PC ──► admin-svc:2648 (direct)
              ├─ /admin/                 → admin static UI
@@ -109,9 +110,10 @@ Admin PC ──► admin-svc:2648 (direct)
 - **Public Holidays** — URL and preview. Default (verified): `en.mv#holiday@group.v.calendar.google.com`
   (`https://calendar.google.com/calendar/ical/en.mv%23holiday@group.v.calendar.google.com/public/basic.ics`).
 - **MOE Academic Calendar** — preview the parsed MOE academic events (term holidays, exam days and key academic dates; public holidays and whole-term "School Days" spans are excluded because public holidays come from Google's holiday calendar and term spans would mark every school day).
-- **Display** — 24h clock, strike passed days, automatic night mode (on/off + night start / day start times in tablet local time).
+- **Display** — 24h clock, strike passed days, automatic night mode (on/off + night start / day start times in tablet local time), and theme override (Auto / Force light / Force dark).
+- **Tablet control** — "Refresh tablet now" (forces fresh config + month data) and "Jump to month" (`YYYY-MM`).
 
-Changes are written to `/data/config.json`; the tablet picks up new monthly data on the next fetch (reload page or swipe). Module toggles and display settings apply on the next page load.
+Changes are written to `/data/config.json` and pushed instantly to connected tablets over SSE (`/api/config/stream`); if the tablet is offline, it picks them up on reconnect or its fallback config poll (30s). Monthly calendar data also polls every 5 minutes while the screen is visible.
 
 ## Tablet setup (Huawei MediaPad T3 10, AGS-W09)
 
@@ -124,7 +126,7 @@ Specs: 9.6" 800×1280 IPS, Android 7.0 / EMUI 5.1, Snapdragon 425, 2–3 GB RAM.
    - **Screen off timer** after idle + **Motion detection** to wake on approach.
    - **Auto reload on idle / after network loss** enabled (if available).
    - Disable screensaver/webcam features you don't need.
-3. Power notes: the page makes no polling loops (health check every 30 s only while the screen is on; paused when hidden), caches month data in `localStorage`, and uses no images or external network requests.
+3. Power notes: while the screen is on, the page keeps one lightweight SSE connection for instant config/admin commands (auto-reconnecting with backoff), a health check every 30 s, and a month-data poll every 5 minutes; fallback config polling runs every 30 s only if SSE is unavailable. All timers pause updates when the page is hidden. Month data is cached in `localStorage`, and the page uses no images or external network requests.
 
 ## Updating a single service
 
@@ -149,7 +151,8 @@ pip install -r calendar-svc/requirements.txt -r prayer-svc/requirements.txt \
 DATA_DIR=./local-data uvicorn --app-dir prayer-svc app:app --port 8001
 DATA_DIR=./local-data uvicorn --app-dir holidays-svc app:app --port 8002
 DATA_DIR=./local-data uvicorn --app-dir moe-svc app:app --port 8005
-DATA_DIR=./local-data uvicorn --app-dir calendar-svc app:app --port 8003
+DATA_DIR=./local-data HOLIDAYS_SVC_URL=http://127.0.0.1:8002 MOE_SVC_URL=http://127.0.0.1:8005 \
+  uvicorn --app-dir calendar-svc app:app --port 8003
 DATA_DIR=./local-data ADMIN_PASSWORD=dev PUBLIC_BASE_URL=http://localhost:8004 \
   PRAYER_SVC_URL=http://127.0.0.1:8001 HOLIDAYS_SVC_URL=http://127.0.0.1:8002 \
   MOE_SVC_URL=http://127.0.0.1:8005 CALENDAR_SVC_URL=http://127.0.0.1:8003 \
@@ -161,10 +164,11 @@ Serve `frontend-svc/` with any static server and proxy `/api/*`, `/health`, `/ad
 ## API reference
 
 - `GET /health` — gateway liveness (`ok`).
-- `GET /api/config` — public: `{modules, display}` where `display` = `{time_24h, strike_passed_days, night_mode, night_start, night_end}`.
-- `GET /api/calendar/month?year=YYYY&month=M` —
-  `{year, month, today, warnings[], days: [{date, day, weekday(0=Sun), hijri:{day,month,year,month_name,month_start}, events:[{title,time,all_day,color,location,critical}]}]}`
-  Events are pre-expanded per day (multi-day and recurring handled). `warnings` may include `google_not_connected`, `google_auth_error`, `google_calendar_error:<id>`, `subscription_error:<name>`. Month responses are served from `calendar-svc`'s in-memory cache (warmed for the current month and neighbours by a background poller every `CALENDAR_REFRESH_SECONDS`; a cache miss computes on demand and is then cached). The tablet also renders any cached month from `localStorage` immediately and refreshes it in the background.
+- `GET /api/config` — public: `{modules, display}` where `display` = `{time_24h, strike_passed_days, night_mode, night_start, night_end, theme_override, refresh_nonce, jump_month, jump_nonce}`.
+- `GET /api/config/stream` — Server-Sent Events stream pushing `{type:"config", config:{...}}` immediately when admin config is saved, plus heartbeats.
+- `GET /api/calendar/month?year=YYYY&month=M[&refresh=1]` —
+  `{year, month, today, warnings[], strike_passed, hijri_range, days: [{date, day, weekday(0=Sun), hijri:{day,month,year,month_name,month_start}, events:[{title,time,all_day,color,location,critical}]}], agenda:[...], day_classes:{date: cssClasses}}`
+  Events are pre-expanded per day (multi-day and recurring handled). `warnings` may include `google_not_connected`, `google_auth_error`, `google_calendar_error:<id>`, `subscription_error:<name>`. Month responses are served from `calendar-svc`'s in-memory cache (warmed for the current month and neighbours by a background poller every `CALENDAR_REFRESH_SECONDS`; a cache miss computes on demand and is then cached). `refresh=1` forces a fresh recompute (used by manual tablet refresh). The tablet also renders any cached month from `localStorage` immediately and refreshes it in the background.
 - `GET /api/prayer/today[?refresh=1]` — `{source_date, gregorian, hijri, times:[{key,name,time}], stale, fetched_at}`.
 - `GET /api/holidays?year=YYYY[&refresh=1]` — `{year, holidays:{YYYY-MM-DD: name}, stale, fetched_at}`.
 - `GET /api/moe?year=YYYY[&refresh=1]` — `{year, events:[{start, end, title, title_dv, type}], source_url, stale, fetched_at}` (events overlapping the year; `type` is `Term Holidays`, `Exam Days` or `Other`; cached 24h in `/data/moe_cache.json` with stale fallback).

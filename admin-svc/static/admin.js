@@ -40,7 +40,7 @@
       return resp.text().then(function (text) {
         var data = null;
         try { data = text ? JSON.parse(text) : null; } catch (e) { data = null; }
-        if (resp.status === 401) {
+        if (resp.status === 401 && !options.noAuthRedirect) {
           showLogin();
           throw new Error("Not signed in");
         }
@@ -69,7 +69,7 @@
   $("login-form").addEventListener("submit", function (ev) {
     ev.preventDefault();
     $("login-error").textContent = "";
-    api("/api/admin/login", { method: "POST", body: { password: $("login-password").value } })
+    api("/api/admin/login", { method: "POST", body: { password: $("login-password").value }, noAuthRedirect: true })
       .then(function () {
         $("login-password").value = "";
         showApp();
